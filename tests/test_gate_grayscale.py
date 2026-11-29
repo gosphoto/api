@@ -6,7 +6,20 @@ from pathlib import Path
 
 import pytest
 
+from app import ofiq_quality
 from app.gate import validate_image
+
+
+@pytest.fixture(autouse=True)
+def _no_lighting_signal(monkeypatch):
+    """Isolate grayscale assertions from the OFIQ lighting gate.
+
+    color_4.jpg is a valid COLOR fixture but genuinely side-lit (OFIQ
+    scalar 35 — same band as the Gosuslugi-rejected Elena anchor), so the
+    uneven_lighting gate would reject it for a reason unrelated to chroma.
+    Lighting branches have their own tests (test_gate_lighting_reject.py).
+    """
+    monkeypatch.setattr(ofiq_quality, "illumination_scalar", lambda bgr: None)
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "grayscale_gate"
 

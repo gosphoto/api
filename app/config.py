@@ -35,6 +35,24 @@ WARN_FACE_HEIGHT_FRAC = float(os.getenv("GATE_WARN_FACE_HEIGHT_FRAC", "0.37"))
 # was clearly color; 12.5 keeps real B&W out with margin.
 MIN_FACE_CHROMA_P90 = float(os.getenv("GATE_MIN_FACE_CHROMA_P90", "12.5"))
 
+# OFIQ IlluminationUniformity (ISO/IEC 29794-5, python-ofiq / BSI reference).
+# scalar 0–100, higher = more even L/R cheek lighting. Госуслуги reject
+# "лицо неравномерно освещено" (Elena 2026-11-29, L/R Δ=27% → scalar 37 in /
+# 33 out). Calibrated 2026-11-29 on 60 prod pairs at 1600 px:
+# population in p25=71 / p50=83 / p90=91; confirmed-bad anchors score ≤37,
+# competitor edit with Δ=34% scores 67. REJECT=45 cuts only confirmed extreme
+# (0/33/35/37, zero false positives in sample); WARN=65 advises the 49–63
+# band; EDIT_MIN=68 catches every bad edited output incl. the Δ=34% one.
+OFIQ_ENABLED = os.getenv("OFIQ_ENABLED", "1").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+GATE_ILLUM_SCALAR_REJECT = float(os.getenv("GATE_ILLUM_SCALAR_REJECT", "45"))
+GATE_ILLUM_SCALAR_WARN = float(os.getenv("GATE_ILLUM_SCALAR_WARN", "65"))
+EDIT_ILLUM_SCALAR_MIN = float(os.getenv("EDIT_ILLUM_SCALAR_MIN", "68"))
+
 CORS_ORIGINS = [
     o.strip()
     for o in os.getenv(

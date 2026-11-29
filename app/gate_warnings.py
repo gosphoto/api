@@ -11,6 +11,11 @@ WARNING_MESSAGES = {
         "селфи-палку или попросите другого человека сделать снимок. "
         "Лишнее по краям обрежется автоматически."
     ),
+    "uneven_lighting": (
+        "Свет падает на лицо немного сбоку. Такое фото может не пройти "
+        "проверку на Госуслугах — лучше встать лицом к окну или источнику "
+        "света и переснять."
+    ),
 }
 
 
@@ -27,5 +32,24 @@ def soft_warnings_for_face_height(
         return (
             ["camera_too_close"],
             WARNING_MESSAGES["camera_too_close"],
+        )
+    return [], None
+
+
+def soft_warning_for_illumination(
+    scalar: float | None,
+    *,
+    threshold: float | None = None,
+) -> tuple[list[str], str | None]:
+    """Soft advisory for borderline L/R lighting — never fails the gate."""
+    if scalar is None:
+        return [], None
+    limit = (
+        config.GATE_ILLUM_SCALAR_WARN if threshold is None else float(threshold)
+    )
+    if float(scalar) < limit:
+        return (
+            ["uneven_lighting"],
+            WARNING_MESSAGES["uneven_lighting"],
         )
     return [], None

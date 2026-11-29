@@ -15,7 +15,11 @@ from mediapipe.tasks.python import vision
 
 from . import bangs as bangs_mod
 from . import config
-from .gate_warnings import soft_warnings_for_face_height
+from . import ofiq_quality
+from .gate_warnings import (
+    soft_warning_for_illumination,
+    soft_warnings_for_face_height,
+)
 
 # MediaPipe Face Mesh indices
 _LEFT_EYE_OUTER = 33
@@ -48,6 +52,10 @@ _MESSAGES = {
     "pose_roll": "Выровняйте голову (не наклоняйте вбок)",
     "blur": "Фото размыто — переснимите при хорошем свете",
     "grayscale": "Черно белое фото не допускается",
+    "uneven_lighting": (
+        "Свет падает на лицо сбоку — Госуслуги такое не примут. "
+        "Встаньте лицом к окну или источнику света и переснимите."
+    ),
     "bangs_on_brows": (
         "На фото чёлка закрывает брови или глаза — такое фото не примут "
         "на Госуслугах. Поднимите или уберите чёлку с бровей/глаз и "
@@ -444,7 +452,36 @@ def validate_image(data: bytes) -> GateResult:
             bisenet_mask_png=bisenet_mask,
         )
 
+    # OFIQ IlluminationUniformity — hard reject only for extreme side light.
+    illum = ofiq_quality.illumination_scalar(bgr)
+    illum_scalar: float | None = None
+    if illum is not None:
+        illum_scalar = illum["scalar"]
+        metrics["ofiq_illumination"] = {
+            "scalar": round(illum["scalar"], 1),
+            "raw": round(illum["raw"], 4),
+        }
+        if illum["scalar"] < config.GATE_ILLUM_SCALAR_REJECT:
+            return GateResult(
+                False,
+                "uneven_lighting",
+                _MESSAGES["uneven_lighting"],
+                1,
+                metrics,
+                bisenet_overlay_png=bisenet_overlay,
+                bisenet_mask_png=bisenet_mask,
+            )
+
     warnings, warning_message = soft_warnings_for_face_height(face_h)
+    illum_warnings, illum_message = soft_warning_for_illumination(illum_scalar)
+    if illum_warnings:
+        warnings = warnings + illum_warnings
+        if illum_message:
+            warning_message = (
+                f"{warning_message}\n\n{illum_message}"
+                if warning_message
+                else illum_message
+            )
     return GateResult(
         True,
         None,

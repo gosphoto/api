@@ -57,6 +57,12 @@ services:
       FREE_DOWNLOAD_UNLOCK: ${FREE_DOWNLOAD_UNLOCK:-0}
       PAYMENT_SYNC_INTERVAL_SECONDS: ${PAYMENT_SYNC_INTERVAL_SECONDS:-30}
       PROCESS_CACHE_ENABLED: ${PROCESS_CACHE_ENABLED:-0}
+      # OFIQ illumination gate (ISO/IEC 29794-5); models mounted from host below
+      OFIQ_ENABLED: ${OFIQ_ENABLED:-1}
+      OFIQ_DATA_DIR: /app/ofiq-data
+      GATE_ILLUM_SCALAR_REJECT: ${GATE_ILLUM_SCALAR_REJECT:-45}
+      GATE_ILLUM_SCALAR_WARN: ${GATE_ILLUM_SCALAR_WARN:-65}
+      EDIT_ILLUM_SCALAR_MIN: ${EDIT_ILLUM_SCALAR_MIN:-68}
     # Durable data outside /opt/gosphoto-api so `rsync --delete` cannot wipe payments/results.
     # Host path: /var/lib/gosphoto/{payments,results,pairs,rejecteds}
     volumes:
@@ -64,6 +70,9 @@ services:
       - /var/lib/gosphoto/pairs:/app/pairs
       - /var/lib/gosphoto/results:/app/results
       - /var/lib/gosphoto/payments:/app/payments
+      # OFIQ models (~450 MB) — provisioned once from github.com/gosphoto/ofiq-models
+      # (eu-LISA CDN unreachable from RU); read-only, survives rebuilds.
+      - /var/lib/gosphoto/ofiq-data:/app/ofiq-data:ro
     # isnet@1024 needs more headroom than u2net@320
     mem_limit: 3072m
     healthcheck:

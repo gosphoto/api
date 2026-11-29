@@ -60,6 +60,11 @@ RUN mkdir -p /app/models && \
 
 COPY app ./app
 
+# OFIQ models (~450 MB) are NOT baked in: resources.eulisa.europa.eu is
+# unreachable from RU hosts. They are mounted at runtime from
+# /var/lib/gosphoto/ofiq-data (mirror: github.com/gosphoto/ofiq-models).
+# On a host that CAN reach eu-LISA: `OFIQ_DATA_DIR=/app/ofiq-data python-ofiq setup`.
+
 ENV GATE_MODEL_PATH=/app/models/face_landmarker.task \
     POSE_MODEL_PATH=/app/models/pose_landmarker_lite.task \
     SELFIE_SEGMENTER_PATH=/app/models/selfie_segmenter.tflite \
@@ -68,6 +73,7 @@ ENV GATE_MODEL_PATH=/app/models/face_landmarker.task \
     BISENET_MODEL_PATH=/app/models/bisenet_resnet18.onnx \
     EDIT_BACKEND=openrouter \
     EDIT_CUTOUT=silueta \
+    OFIQ_DATA_DIR=/app/ofiq-data \
     RESUME_UPSELL_ENABLED=0 \
     RESUME_PRICE_KOPECKS=30000 \
     PYTHONUNBUFFERED=1

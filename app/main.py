@@ -18,6 +18,7 @@ from . import config
 from . import compliance as compliance_mod
 from . import doc_metrics as doc_metrics_mod
 from . import feedback as feedback_mod
+from . import ofiq_quality
 from . import payments as payments_mod
 from . import progress_events as progress_events_mod
 from . import result_email as result_email_mod
@@ -280,6 +281,8 @@ async def lifespan(_app: FastAPI):
         log.info("BiSeNet ready model=%s", config.BISENET_MODEL_PATH)
     except Exception as e:
         log.warning("BiSeNet warmup failed (bangs gate may skip): %s", e)
+    ofiq_quality.warmup()
+    log.info("OFIQ lighting gate enabled=%s", config.OFIQ_ENABLED)
     log.info(
         "Gate ready; edit_backend=%s riverflow=%s cutout=%s openrouter=%s "
         "payments=%s payments_dir=%s free_unlock=%s resume_upsell=%s resume_price=%s",
@@ -526,6 +529,83 @@ async def crop_only(file: UploadFile = File(...), format: str = "json"):
     )
 
 
+_EDIT_UNEVEN_LIGHTING_MESSAGE = (
+    "Не удалось выровнять освещение — загрузите другое фото, снятое лицом к свету"
+)
+
+
+class _LightingReject(Exception):
+    """Post-edit illumination stayed below EDIT_ILLUM_SCALAR_MIN after retry."""
+
+    def __init__(self, scalar: float | None, raw: float | None):
+        super().__init__(f"illumination scalar={scalar} raw={raw}")
+        self.scalar = scalar
+        self.raw = raw
+
+
+def _ensure_edit_lighting(edited, edit_meta: dict, retry_edit):
+    """OFIQ illumination check on the edited BGR; one edit retry on failure.
+
+    retry_edit() reruns the same edit stage for the same input and returns
+    (edited, edit_meta). OFIQ "no signal" (None) never blocks; a provider
+    error inside the retry keeps the first result (user must not pay for our
+    provider flake). Raises _LightingReject only on a confirmed repeat fail.
+    """
+    illum = ofiq_quality.illumination_scalar(edited)
+    if illum is None:
+        return edited, edit_meta
+    edit_meta["ofiq_illumination"] = {
+        "scalar": round(illum["scalar"], 1),
+        "raw": round(illum["raw"], 4),
+    }
+    if illum["scalar"] >= config.EDIT_ILLUM_SCALAR_MIN:
+        return edited, edit_meta
+    log.warning(
+        "Post-edit lighting below min: scalar=%.1f < %.1f — retrying edit once",
+        illum["scalar"],
+        config.EDIT_ILLUM_SCALAR_MIN,
+    )
+    try:
+        edited2, meta2 = retry_edit()
+    except Exception as e:
+        log.warning("Lighting retry edit failed (keeping first result): %s", e)
+        edit_meta["lighting_retry_error"] = str(e)[:200]
+        return edited, edit_meta
+    illum2 = ofiq_quality.illumination_scalar(edited2)
+    if illum2 is not None:
+        meta2["ofiq_illumination"] = {
+            "scalar": round(illum2["scalar"], 1),
+            "raw": round(illum2["raw"], 4),
+        }
+    meta2["lighting_retry"] = True
+    if illum2 is not None and illum2["scalar"] < config.EDIT_ILLUM_SCALAR_MIN:
+        raise _LightingReject(illum2["scalar"], illum2["raw"])
+    return edited2, meta2
+
+
+def _edit_lighting_error(data: bytes, e: _LightingReject) -> dict:
+    """Reject before the paywall + persist to rejecteds for review."""
+    metrics = {
+        "ofiq_illumination": {
+            "scalar": round(e.scalar, 1) if e.scalar is not None else None,
+            "raw": round(e.raw, 4) if e.raw is not None else None,
+        }
+    }
+    save_rejected(
+        data,
+        reason="edit_uneven_lighting",
+        message=_EDIT_UNEVEN_LIGHTING_MESSAGE,
+        metrics=metrics,
+    )
+    return {
+        "ok": False,
+        "stage": "edit",
+        "reason": "uneven_lighting",
+        "message": _EDIT_UNEVEN_LIGHTING_MESSAGE,
+        "metrics": metrics,
+    }
+
+
 def _run_passport_stages(
     data: bytes,
     *,
@@ -571,6 +651,22 @@ def _run_passport_stages(
     except Exception as e:
         log.exception("Edit stage failed")
         return {"ok": False, "stage": "edit", "message": f"Edit failed: {e}"}
+
+    try:
+        if edit_model:
+            edited, edit_meta = _ensure_edit_lighting(
+                edited,
+                edit_meta,
+                lambda: run_edit_stage(
+                    data, mime=mime, model=edit_model, allow_fallback=False
+                ),
+            )
+        else:
+            edited, edit_meta = _ensure_edit_lighting(
+                edited, edit_meta, lambda: run_edit_stage(data, mime=mime)
+            )
+    except _LightingReject as e:
+        return _edit_lighting_error(data, e)
 
     try:
         edited_jpeg = encode_pre_crop_jpeg(edited)
@@ -751,6 +847,13 @@ def _run_preview_stages(
     except Exception as e:
         log.exception("Preview edit failed")
         return {"ok": False, "stage": "edit", "message": f"Edit failed: {e}"}
+
+    try:
+        edited, edit_meta = _ensure_edit_lighting(
+            edited, edit_meta, lambda: run_preview_edit(data)
+        )
+    except _LightingReject as e:
+        return _edit_lighting_error(data, e)
 
     try:
         edited_jpeg = encode_pre_crop_jpeg(edited)
