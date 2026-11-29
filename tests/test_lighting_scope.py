@@ -29,6 +29,10 @@ pytestmark = pytest.mark.skipif(
 
 
 def _load_labels() -> list[dict]:
+    # parametrize runs at collection time: without the scope (CI) return []
+    # instead of raising; pytestmark skips the (empty) test.
+    if not LABELS.is_file():
+        return []
     data = json.loads(LABELS.read_text(encoding="utf-8"))
     return data["photos"]
 
