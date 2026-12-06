@@ -83,10 +83,6 @@ PRE_EDIT_REPLICATE_CUTOUT = os.getenv(
 PRE_EDIT_DECONTAMINATE = os.getenv(
     "PRE_EDIT_DECONTAMINATE", "1"
 ).strip().lower() in ("1", "true", "yes", "on")
-# Restore light/gray hair tips from the original into cutout holes (pre-Gemini).
-PRE_EDIT_DENSIFY_HAIR = os.getenv(
-    "PRE_EDIT_DENSIFY_HAIR", "1"
-).strip().lower() in ("1", "true", "yes", "on")
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "").strip()
 REPLICATE_API_BASE = os.getenv(
     "REPLICATE_API_BASE", "https://api.replicate.com/v1"
