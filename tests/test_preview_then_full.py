@@ -42,7 +42,6 @@ def test_preview_edit_uses_gemini(monkeypatch):
         return _jpeg(size=(64, 80))
 
     monkeypatch.setattr(edit_mod, "edit_selfie_riverflow", fake)
-    monkeypatch.setattr(edit_mod, "force_white_background", lambda bgr, tol=48: bgr)
     _bgr, meta = edit_mod.run_preview_edit(_jpeg(size=(1000, 800)))
     sent = Image.open(io.BytesIO(seen["bytes"]))
     assert max(sent.size) == 1000

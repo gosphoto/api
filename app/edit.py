@@ -21,7 +21,6 @@ from .edit_router import choose_edit_model
 from .holey_hair import assess_holey_hair_risk
 from .openrouter import edit_selfie, edit_selfie_resume, edit_selfie_riverflow
 from .replicate_bg import ReplicateBgError, remove_background
-from .whitening import force_white_background
 
 log = logging.getLogger("gosphoto-gate")
 
@@ -131,7 +130,6 @@ def run_edit_riverflow(
         else:
             out = src_p
         out = _uniform_max_side(out, config.MAX_IMAGE_SIDE)
-        out = force_white_background(out, tol=48)
         meta_out: dict[str, Any] = {
             "model": None,
             "cutout": "replicate_only" if pre_cutout.get("ok") else "skip_second_model",
@@ -181,7 +179,6 @@ def run_edit_riverflow(
         raise RuntimeError("Riverflow decode failed")
     out = composite_on_white(decoded)
     out = _uniform_max_side(out, config.MAX_IMAGE_SIDE)
-    out = force_white_background(out, tol=48)
 
     bg_mode = config.RIVERFLOW_BG_MODE or "solid"
     cutout = "riverflow" if "riverflow" in use_model.lower() else "openrouter_edit"
@@ -249,9 +246,7 @@ def edit_selfie_local(bgr: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
     src = prepare_for_cutout(bgr)
     src = _resize_max_side(src, config.MAX_IMAGE_SIDE)
     edited = white_background_local(src)
-    edited = force_white_background(edited, tol=48)
     edited = _gentle_light_outside_face(edited)
-    edited = force_white_background(edited, tol=45)
     return edited, {
         "cutout": last_cutout_backend,
         "face_protected": True,
@@ -342,7 +337,6 @@ def _edit_openrouter(
         white = np.full_like(local, 255, dtype=np.float32)
         out = (white * (1.0 - a) + local.astype(np.float32) * a).astype(np.uint8)
 
-    out = force_white_background(out, tol=48)
     return out, {
         "model": config.OPENROUTER_IMAGE_MODEL if use_or_pixels else last_cutout_backend,
         "cutout": "openrouter+local" if use_or_pixels else last_cutout_backend,
@@ -361,13 +355,13 @@ def _edit_openrouter(
 
 
 def prepare_skip_edit(data: bytes) -> tuple[np.ndarray, dict[str, Any]]:
-    """Crop-only path: light bleach on already-studio input, no Riverflow."""
+    """Crop-only path: already-studio input, no Riverflow / no bleach."""
     src = _decode_image(data)
     if src is None:
         raise RuntimeError("decode_error")
     src_p = prepare_for_cutout(src)
     src_p = _resize_max_side(src_p, config.MAX_IMAGE_SIDE)
-    out = force_white_background(src_p, tol=40)
+    out = src_p
     return out, {
         "stage": "edit",
         "model": None,

@@ -16,13 +16,8 @@ def test_openrouter_backend_uses_local_person_no_shift(monkeypatch):
 
     with patch.object(edit_mod, "_decode_image", return_value=src):
         with patch.object(edit_mod, "white_background_local", return_value=local):
-            with patch.object(
-                edit_mod,
-                "force_white_background",
-                side_effect=lambda im, tol=52: im,
-            ):
-                with patch.object(edit_mod, "edit_selfie") as or_mock:
-                    out, meta = edit_mod.run_edit_stage(b"jpeg-bytes", "image/jpeg")
+            with patch.object(edit_mod, "edit_selfie") as or_mock:
+                out, meta = edit_mod.run_edit_stage(b"jpeg-bytes", "image/jpeg")
     or_mock.assert_not_called()
     assert meta.get("face_protect", {}).get("composite") == "local_person_white_bg"
     assert out.shape == (32, 32, 3)
