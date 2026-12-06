@@ -14,7 +14,11 @@ import numpy as np
 
 from . import config
 from .bg import last_cutout_backend, prepare_for_cutout, white_background_local
-from .compose_bg import composite_on_white, decontaminate_alpha_colors
+from .compose_bg import (
+    composite_on_white,
+    decontaminate_alpha_colors,
+    densify_light_hair_alpha,
+)
 from .face_protect import align_edit_to_original, face_protect_mask
 from .gate import _decode_image, _resize_max_side
 from .edit_router import choose_edit_model
@@ -48,6 +52,21 @@ def _pre_edit_replicate_cutout(orig_jpg: bytes) -> tuple[bytes, dict[str, Any]]:
         decoded = _decode_any(png)
         if decoded is None:
             raise ReplicateBgError("cutout PNG decode failed")
+        densify = bool(getattr(config, "PRE_EDIT_DENSIFY_HAIR", True))
+        if densify and decoded.ndim == 3 and decoded.shape[2] == 4:
+            orig_bgr = _decode_image(orig_jpg)
+            if orig_bgr is not None:
+                before = int((decoded[:, :, 3] < 140).sum())
+                decoded = densify_light_hair_alpha(decoded, orig_bgr)
+                after = int((decoded[:, :, 3] < 140).sum())
+                meta["densify_hair"] = True
+                meta["densify_holes_before"] = before
+                meta["densify_holes_after"] = after
+            else:
+                meta["densify_hair"] = False
+                meta["densify_skip"] = "orig_decode_failed"
+        else:
+            meta["densify_hair"] = False
         decontaminate = bool(config.PRE_EDIT_DECONTAMINATE)
         if decontaminate and decoded.ndim == 3 and decoded.shape[2] == 4:
             decoded = decontaminate_alpha_colors(decoded)

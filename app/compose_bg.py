@@ -65,6 +65,82 @@ def decontaminate_alpha_colors(
     return out
 
 
+def densify_light_hair_alpha(
+    cutout_bgra: np.ndarray,
+    original_bgr: np.ndarray,
+    *,
+    crown_frac: float = 0.38,
+    alpha_hi: float = 0.55,
+    opaque_hi: float = 0.85,
+    densify_floor: float = 0.92,
+    std_min: float = 4.0,
+    near_radius: int = 5,
+) -> np.ndarray:
+    """Restore light/gray hair tips eaten by cutout using the original photo.
+
+    In the crown band, where alpha is low but the original looks like hair
+    (texture and/or adjacency to opaque hair), copy RGB from the original and
+    raise alpha so Gemini does not see swiss-cheese on #FFFFFF.
+    Flat wall pixels stay transparent. Shoulders / lower frame are untouched.
+    """
+    if cutout_bgra.ndim != 3 or cutout_bgra.shape[2] != 4:
+        raise ValueError("cutout must be BGRA")
+    if original_bgr.ndim != 3 or original_bgr.shape[2] != 3:
+        raise ValueError("original must be BGR")
+
+    h, w = cutout_bgra.shape[:2]
+    if original_bgr.shape[:2] != (h, w):
+        original_bgr = cv2.resize(
+            original_bgr, (w, h), interpolation=cv2.INTER_LINEAR
+        )
+
+    out = cutout_bgra.copy()
+    a = out[:, :, 3].astype(np.float32) / 255.0
+    orig = original_bgr.astype(np.float32)
+    gray = cv2.cvtColor(original_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    blur = cv2.GaussianBlur(gray, (5, 5), 0)
+    local_std = np.sqrt(np.maximum(cv2.blur((gray - blur) ** 2, (5, 5)), 0.0))
+
+    crown_y = max(1, int(round(h * float(crown_frac))))
+    crown = np.zeros((h, w), dtype=bool)
+    crown[:crown_y, :] = True
+    # Keep center mass of the head (ignore far corners of the frame).
+    x0, x1 = int(w * 0.12), int(w * 0.88)
+    crown[:, :x0] = False
+    crown[:, x1:] = False
+
+    opaque = a >= float(opaque_hi)
+    near_k = 2 * max(1, int(near_radius)) + 1
+    near_opaque = (
+        cv2.dilate(
+            opaque.astype(np.uint8),
+            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (near_k, near_k)),
+        )
+        > 0
+    )
+
+    # Cool/neutral or textured: hair tips, not flat cream wall (very low std).
+    hair_like = (local_std >= float(std_min)) | near_opaque
+    holes = crown & (a < float(alpha_hi)) & hair_like & near_opaque
+    if not bool(holes.any()):
+        return out
+
+    # Mild close on the hole mask so tiny swiss-cheese islands fill.
+    close_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    holes_u8 = holes.astype(np.uint8) * 255
+    holes_u8 = cv2.morphologyEx(holes_u8, cv2.MORPH_CLOSE, close_k)
+    # Do not grow outside crown or far from opaque hair.
+    holes = (holes_u8 > 0) & crown & near_opaque
+    if not bool(holes.any()):
+        return out
+
+    out[holes, :3] = np.clip(orig[holes], 0, 255).astype(np.uint8)
+    a2 = a.copy()
+    a2[holes] = np.maximum(a2[holes], float(densify_floor))
+    out[:, :, 3] = np.clip(np.round(a2 * 255.0), 0, 255).astype(np.uint8)
+    return out
+
+
 def composite_on_white(bgr_or_bgra: np.ndarray) -> np.ndarray:
     """Return BGR uint8 on white. Opaque 3-channel images pass through."""
     if bgr_or_bgra.ndim != 3:
