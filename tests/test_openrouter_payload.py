@@ -70,10 +70,12 @@ def test_gosuslugi_prompt_is_resume_with_white_bg_no_skin_retouch():
     assert "do not touch the background" in g
     assert "re-matte" not in g
     assert "re-cut" not in g
-    assert "hair tidy" in g
-    assert "stick out" in g
+    assert "hair mass" in g
+    assert "swiss-cheese" in g
+    assert "do not tidy" in g
+    assert "hair tidy" not in g
+    assert "stick out" not in g
     assert "hair color / edge" not in g
-    assert "white holes" not in g
     assert "must erase every isolated flyaway" not in g
     assert "flyaway" not in g
     assert "wall halo" not in g
@@ -82,13 +84,12 @@ def test_gosuslugi_prompt_is_resume_with_white_bg_no_skin_retouch():
     from app.openrouter import GOSUSLUGI_SCORING_PROMPT, GOSUSLUGI_SCORING_RUBRIC
 
     s = GOSUSLUGI_SCORING_PROMPT.lower()
-    assert "stick out" in s
-    assert "white holes" not in s
+    assert "stick out" not in s
+    assert "full hair silhouette" in s or "hair silhouette" in s
     assert "bleached speckles" not in s
     assert "flyaway" not in s
     assert "wisps" not in s
     assert "wall halo" not in s
-    assert "swiss-cheese" not in s
     assert "salt-pepper" not in s
     assert not any(r.get("key") == "hair_integrity" for r in GOSUSLUGI_SCORING_RUBRIC)
     assert "face oval" in g
