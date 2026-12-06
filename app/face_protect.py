@@ -6,6 +6,8 @@ rewrite, no CLAHE/beautify, no whitening bleed.
 
 from __future__ import annotations
 
+import math
+
 import cv2
 import mediapipe as mp
 import numpy as np
@@ -134,6 +136,38 @@ def face_protect_mask(bgr: np.ndarray) -> np.ndarray | None:
     if lm is None:
         return None
     return face_protect_mask_from_landmarks(bgr.shape[:2], lm)
+
+
+def roll_align_bgr(bgr: np.ndarray) -> tuple[np.ndarray, float]:
+    """Rotate so the eye line is horizontal. Returns (aligned_bgr, roll_deg).
+
+    Geometric deskew before Gemini — avoids the model inventing yaw while
+    "correcting" a tilted selfie. White border fill.
+    """
+    lm = _landmarks_xy(bgr)
+    if lm is None:
+        return bgr, 0.0
+    le = lm[_LEFT_EYE]
+    re = lm[_RIGHT_EYE]
+    dx = float(re[0] - le[0])
+    dy = float(re[1] - le[1])
+    if abs(dx) < 1e-3 and abs(dy) < 1e-3:
+        return bgr, 0.0
+    roll_deg = math.degrees(math.atan2(dy, dx))
+    if abs(roll_deg) < 0.15:
+        return bgr, float(roll_deg)
+    h, w = bgr.shape[:2]
+    center = (w / 2.0, h / 2.0)
+    rot = cv2.getRotationMatrix2D(center, roll_deg, 1.0)
+    aligned = cv2.warpAffine(
+        bgr,
+        rot,
+        (w, h),
+        flags=cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=(255, 255, 255),
+    )
+    return aligned, float(roll_deg)
 
 
 def align_edit_to_original(

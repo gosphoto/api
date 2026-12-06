@@ -10,6 +10,15 @@ import numpy as np
 from app import edit as edit_mod
 
 
+def _stub_pose_path(monkeypatch) -> None:
+    """Skip MediaPipe deskew/pose fallback in unit tests."""
+    monkeypatch.setattr(
+        edit_mod,
+        "_pre_edit_roll_deskew",
+        lambda jpg: (jpg, None, {"applied": False, "roll_deg": 0.0, "reason": "test_stub"}),
+    )
+
+
 def _jpeg(w: int = 32, h: int = 40, color=(30, 60, 90)) -> bytes:
     img = np.full((h, w, 3), color, np.uint8)
     ok, buf = cv2.imencode(".jpg", img)
@@ -28,6 +37,7 @@ def _png_rgba_cutout() -> bytes:
 
 
 def test_run_edit_riverflow_applies_pre_cutout(monkeypatch):
+    _stub_pose_path(monkeypatch)
     monkeypatch.setattr(edit_mod.config, "PRE_EDIT_REPLICATE_CUTOUT", True)
     monkeypatch.setattr(edit_mod.config, "REPLICATE_API_TOKEN", "r8_test")
     monkeypatch.setattr(edit_mod.config, "RIVERFLOW_MODEL", "google/gemini-2.5-flash-image")
@@ -89,6 +99,7 @@ def test_run_edit_riverflow_applies_pre_cutout(monkeypatch):
 
 
 def test_run_edit_riverflow_fail_open_on_cutout_error(monkeypatch):
+    _stub_pose_path(monkeypatch)
     monkeypatch.setattr(edit_mod.config, "PRE_EDIT_REPLICATE_CUTOUT", True)
     monkeypatch.setattr(edit_mod.config, "REPLICATE_API_TOKEN", "r8_test")
 
@@ -131,6 +142,7 @@ def test_run_edit_riverflow_fail_open_on_cutout_error(monkeypatch):
 
 
 def test_run_edit_riverflow_skips_without_token(monkeypatch):
+    _stub_pose_path(monkeypatch)
     monkeypatch.setattr(edit_mod.config, "PRE_EDIT_REPLICATE_CUTOUT", True)
     monkeypatch.setattr(edit_mod.config, "REPLICATE_API_TOKEN", "")
 

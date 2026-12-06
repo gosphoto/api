@@ -15,14 +15,103 @@ import numpy as np
 from . import config
 from .bg import last_cutout_backend, prepare_for_cutout, white_background_local
 from .compose_bg import composite_on_white, decontaminate_alpha_colors
-from .face_protect import align_edit_to_original, face_protect_mask
-from .gate import _decode_image, _resize_max_side
+from .face_protect import (
+    align_edit_to_original,
+    apply_face_protect,
+    face_protect_mask,
+    roll_align_bgr,
+)
+from .gate import _analyze_bgr, _decode_image, _resize_max_side
 from .edit_router import choose_edit_model
 from .holey_hair import assess_holey_hair_risk
 from .openrouter import edit_selfie, edit_selfie_resume, edit_selfie_riverflow
 from .replicate_bg import ReplicateBgError, remove_background
 
 log = logging.getLogger("gosphoto-gate")
+
+
+def _bgr_from_edit_bytes(raw: bytes) -> np.ndarray | None:
+    decoded = _decode_any(raw)
+    if decoded is None:
+        return None
+    if decoded.ndim == 2:
+        return cv2.cvtColor(decoded, cv2.COLOR_GRAY2BGR)
+    if decoded.ndim == 3 and decoded.shape[2] == 4:
+        return composite_on_white(decoded)
+    return decoded
+
+
+def _pre_edit_roll_deskew(orig_jpg: bytes) -> tuple[bytes, np.ndarray | None, dict[str, Any]]:
+    """Eye-line roll-align before Gemini. Fail-open to the input JPEG."""
+    meta: dict[str, Any] = {"applied": False, "roll_deg": 0.0}
+    bgr = _bgr_from_edit_bytes(orig_jpg)
+    if bgr is None:
+        meta["reason"] = "decode_failed"
+        return orig_jpg, None, meta
+    aligned, roll_deg = roll_align_bgr(bgr)
+    meta["roll_deg"] = round(float(roll_deg), 2)
+    if abs(roll_deg) < 0.15:
+        meta["reason"] = "already_level"
+        return orig_jpg, aligned, meta
+    ok, buf = cv2.imencode(".jpg", aligned, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+    if not ok:
+        meta["reason"] = "encode_failed"
+        return orig_jpg, bgr, meta
+    meta["applied"] = True
+    return buf.tobytes(), aligned, meta
+
+
+def _pose_yaw_pitch(bgr: np.ndarray) -> tuple[float, float, float]:
+    _fc, yaw, pitch, roll, *_rest = _analyze_bgr(bgr)
+    return float(yaw), float(pitch), float(roll)
+
+
+def _maybe_pose_face_protect(
+    pre_bgr: np.ndarray,
+    gemini_bgr: np.ndarray,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """If Gemini worsens abs(yaw)+abs(pitch), paste pre-cutout face onto Gemini body."""
+    y0, p0, r0 = _pose_yaw_pitch(pre_bgr)
+    y1, p1, r1 = _pose_yaw_pitch(gemini_bgr)
+    pre_yp = abs(y0) + abs(p0)
+    gem_yp = abs(y1) + abs(p1)
+    worsen = gem_yp - pre_yp
+    threshold = float(config.EDIT_POSE_FALLBACK_DEG)
+    meta: dict[str, Any] = {
+        "pre": {
+            "yaw": round(y0, 2),
+            "pitch": round(p0, 2),
+            "roll": round(r0, 2),
+        },
+        "gemini": {
+            "yaw": round(y1, 2),
+            "pitch": round(p1, 2),
+            "roll": round(r1, 2),
+        },
+        "yaw_pitch_worsen": round(worsen, 2),
+        "threshold": threshold,
+        "applied": False,
+        "mode": None,
+    }
+    if worsen <= threshold:
+        meta["reason"] = "pose_ok"
+        return gemini_bgr, meta
+    protected, ok, fp = apply_face_protect(pre_bgr, gemini_bgr)
+    if not ok:
+        meta["reason"] = "face_protect_failed"
+        return gemini_bgr, meta
+    meta["applied"] = True
+    meta["mode"] = "face_protect"
+    meta["face_protect"] = fp
+    meta["reason"] = "gemini_worsened_yaw_pitch"
+    log.info(
+        "Pose fallback face_protect worsen=%.2f thr=%.2f pre_yp=%.2f gem_yp=%.2f",
+        worsen,
+        threshold,
+        pre_yp,
+        gem_yp,
+    )
+    return protected, meta
 
 
 def _pre_edit_replicate_cutout(orig_jpg: bytes) -> tuple[bytes, dict[str, Any]]:
@@ -111,6 +200,8 @@ def run_edit_riverflow(
     orig_jpg = buf.tobytes()
     holey = assess_holey_hair_risk(src_p)
     orig_jpg, pre_cutout = _pre_edit_replicate_cutout(orig_jpg)
+    # Deskew roll before Gemini so it does not invent yaw while "fixing" tilt.
+    orig_jpg, pre_bgr, deskew_meta = _pre_edit_roll_deskew(orig_jpg)
     # Transient bytes for pair archive (main pops before meta.json).
     pre_cutout_jpeg = orig_jpg if pre_cutout.get("ok") else b""
 
@@ -140,6 +231,17 @@ def run_edit_riverflow(
     out = composite_on_white(decoded)
     out = _uniform_max_side(out, config.MAX_IMAGE_SIDE)
 
+    pose_fallback: dict[str, Any] = {"applied": False, "reason": "no_pre_bgr"}
+    if pre_bgr is not None:
+        # Match Gemini canvas size so face_protect align can run.
+        if pre_bgr.shape[:2] != out.shape[:2]:
+            pre_bgr = cv2.resize(
+                pre_bgr,
+                (out.shape[1], out.shape[0]),
+                interpolation=cv2.INTER_AREA,
+            )
+        out, pose_fallback = _maybe_pose_face_protect(pre_bgr, out)
+
     bg_mode = config.RIVERFLOW_BG_MODE or "solid"
     cutout = "riverflow" if "riverflow" in use_model.lower() else "openrouter_edit"
     used_reasoning = (
@@ -151,6 +253,8 @@ def run_edit_riverflow(
         "model": use_model,
         "cutout": cutout,
         "pre_cutout": pre_cutout,
+        "pre_edit_deskew": deskew_meta,
+        "pose_fallback": pose_fallback,
         "edit_route": route_meta,
         "holey_hair": holey,
         "background_mode": bg_mode,
@@ -159,7 +263,7 @@ def run_edit_riverflow(
         ),
         "image_size": config.RIVERFLOW_IMAGE_SIZE,
         "reasoning": used_reasoning,
-        "face_protected": False,
+        "face_protected": bool(pose_fallback.get("applied")),
         "passes": 1,
         "prompt": "gosuslugi_riverflow",
         "src_size": [int(src_p.shape[1]), int(src_p.shape[0])],

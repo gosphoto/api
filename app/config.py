@@ -83,6 +83,11 @@ PRE_EDIT_REPLICATE_CUTOUT = os.getenv(
 PRE_EDIT_DECONTAMINATE = os.getenv(
     "PRE_EDIT_DECONTAMINATE", "1"
 ).strip().lower() in ("1", "true", "yes", "on")
+# After Gemini: if abs(yaw)+abs(pitch) is worse than pre-cutout by more than
+# this many degrees, paste the pre-cutout face (keeps suit, restores pose).
+# Bald_elder 2026-12-06: Gemini worsened yaw+pitch by ~0.63° → Gosuslugi soft
+# reject «лицо направлено не прямо»; 0.4° catches that without hair regressions.
+EDIT_POSE_FALLBACK_DEG = float(os.getenv("EDIT_POSE_FALLBACK_DEG", "0.4"))
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "").strip()
 REPLICATE_API_BASE = os.getenv(
     "REPLICATE_API_BASE", "https://api.replicate.com/v1"
@@ -345,7 +350,7 @@ PROCESS_CACHE_ENABLED = os.getenv("PROCESS_CACHE_ENABLED", "1").strip().lower() 
     "on",
 )
 # Bump to invalidate today's cache after prompt/model changes.
-PROCESS_CACHE_VERSION = os.getenv("PROCESS_CACHE_VERSION", "4").strip()
+PROCESS_CACHE_VERSION = os.getenv("PROCESS_CACHE_VERSION", "5").strip()
 
 # Feedback form → SMTP (mail.antonbutov.com)
 SMTP_HOST = os.getenv("SMTP_HOST", "mail.antonbutov.com").strip()

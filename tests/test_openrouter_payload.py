@@ -47,7 +47,11 @@ def test_gosuslugi_prompt_is_resume_with_white_bg_no_skin_retouch():
     assert "retouch" in g
     assert "retouch only local temporary blemishes" not in g
     assert "spot cleanup" not in g
-    assert "level shoulders" in g or "upright" in g
+    assert "head pose" in g or "frontal" in g
+    assert "zero yaw" in g
+    assert "both ears" in g
+    assert "micro-yaw" in g or "do not turn" in g
+    assert "correct any slanted" not in g
     assert "glare" in g or "reflection" in g
     assert "gray" in g or "grey" in g  # forbidden gray backdrop called out
     assert "overexpose" in g or "bleach" in g
