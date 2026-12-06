@@ -168,11 +168,12 @@ def crop_passport(bgr: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
     )
 
 
-def _crop_attempts(bald: dict[str, Any]) -> list[tuple[float, float, float]]:
-    """Geometry grid; silhouette crown_factor hint first (bald or high hair)."""
+def _crop_attempts(bald: dict[str, Any] | None = None) -> list[tuple[float, float, float]]:
+    """Fixed crown/face/top geometry grid (baldness steering disabled)."""
+    del bald  # kept in signature for call-site compatibility
     face_r = config.crop_face_ratio_aim()
     top_m = config.PASSPORT_TOP_MARGIN
-    default: list[tuple[float, float, float]] = [
+    return [
         (0.45, face_r, top_m),
         (0.50, face_r, 0.10),
         (0.55, max(0.70, face_r - 0.02), 0.09),
@@ -180,39 +181,6 @@ def _crop_attempts(bald: dict[str, Any]) -> list[tuple[float, float, float]]:
         (0.60, max(0.70, face_r - 0.02), 0.10),
         (0.35, min(0.80, face_r + 0.02), 0.10),
     ]
-    hinted = float(bald.get("crown_factor") or (0.22 if bald.get("is_bald") else 0.45))
-    hinted = float(np.clip(hinted, 0.14, 0.65))
-
-    if bald.get("is_bald"):
-        priority: list[tuple[float, float, float]] = [
-            (hinted, face_r, top_m),
-            (max(0.14, hinted - 0.04), face_r, 0.10),
-            (min(0.34, hinted + 0.04), face_r, 0.10),
-            (0.22, face_r, 0.10),
-            (0.18, min(0.80, face_r + 0.02), 0.09),
-            (0.26, max(0.70, face_r - 0.02), 0.11),
-            (0.30, face_r, 0.10),
-            (0.35, max(0.70, face_r - 0.02), 0.10),
-        ]
-    else:
-        # High / average hair: try measured silhouette gap before blind grid.
-        priority = [
-            (hinted, face_r, top_m),
-            (hinted, face_r, 0.10),
-            (float(np.clip(hinted - 0.04, 0.14, 0.65)), face_r, 0.10),
-            (float(np.clip(hinted + 0.04, 0.14, 0.65)), max(0.70, face_r - 0.02), 0.11),
-            (hinted, max(0.70, face_r - 0.02), 0.11),
-        ]
-
-    seen: set[tuple[float, float, float]] = set()
-    out: list[tuple[float, float, float]] = []
-    for item in priority + default:
-        key = (round(item[0], 3), round(item[1], 3), round(item[2], 3))
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(item)
-    return out
 
 
 def _finalize_crop(cropped: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
