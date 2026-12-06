@@ -15,6 +15,7 @@ import numpy as np
 from . import config
 from .bg import last_cutout_backend, prepare_for_cutout, white_background_local
 from .compose_bg import composite_on_white, decontaminate_alpha_colors
+from .baldness import analyze_baldness
 from .face_protect import (
     align_edit_to_original,
     face_protect_mask,
@@ -25,6 +26,9 @@ from .edit_router import choose_edit_model
 from .holey_hair import assess_holey_hair_risk
 from .openrouter import edit_selfie, edit_selfie_resume, edit_selfie_riverflow
 from .replicate_bg import ReplicateBgError, remove_background
+
+# Crown gap above face: kitsan-like tall hair keeps Gemini densify on pose worsen.
+_POSE_PRE_CUTOUT_GAP_MAX = 0.95
 
 log = logging.getLogger("gosphoto-gate")
 
@@ -68,12 +72,14 @@ def _pose_yaw_pitch(bgr: np.ndarray) -> tuple[float, float, float]:
 def _maybe_pose_face_protect(
     pre_bgr: np.ndarray,
     gemini_bgr: np.ndarray,
+    *,
+    prefer_pre_cutout: bool = True,
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """If Gemini worsens abs(yaw)+abs(pitch), discard Gemini and keep pre-cutout.
+    """If Gemini worsens abs(yaw)+abs(pitch), pick pre-cutout or keep Gemini.
 
-    face_protect paste left bald scalp seams and did not recover yaw/pitch
-    (out yp could exceed both pre and Gemini). Full pre-cutout avoids the seam
-    and keeps the better pose. Kitsan keeps Gemini when pose_ok.
+    face_protect paste left bald scalp seams and did not recover yaw/pitch.
+    Short/bald crowns (prefer_pre_cutout) discard Gemini → full pre-cutout.
+    Tall hair (kitsan densify) keeps Gemini so hair fix is not thrown away.
     """
     y0, p0, r0 = _pose_yaw_pitch(pre_bgr)
     y1, p1, r1 = _pose_yaw_pitch(gemini_bgr)
@@ -94,11 +100,22 @@ def _maybe_pose_face_protect(
         },
         "yaw_pitch_worsen": round(worsen, 2),
         "threshold": threshold,
+        "prefer_pre_cutout": bool(prefer_pre_cutout),
         "applied": False,
         "mode": None,
     }
     if worsen <= threshold:
         meta["reason"] = "pose_ok"
+        return gemini_bgr, meta
+    if not prefer_pre_cutout:
+        meta["reason"] = "keep_gemini_hair"
+        log.info(
+            "Pose fallback keep_gemini_hair worsen=%.2f thr=%.2f pre_yp=%.2f gem_yp=%.2f",
+            worsen,
+            threshold,
+            pre_yp,
+            gem_yp,
+        )
         return gemini_bgr, meta
     meta["applied"] = True
     meta["mode"] = "use_pre_cutout"
@@ -198,6 +215,9 @@ def run_edit_riverflow(
         raise RuntimeError("encode_for_riverflow_failed")
     orig_jpg = buf.tobytes()
     holey = assess_holey_hair_risk(src_p)
+    crown = analyze_baldness(src_p)
+    # Tall crown hair (kitsan) must keep Gemini densify if pose worsens.
+    prefer_pre_cutout = float(crown.gap_ratio) < _POSE_PRE_CUTOUT_GAP_MAX
     orig_jpg, pre_cutout = _pre_edit_replicate_cutout(orig_jpg)
     # Deskew roll before Gemini so it does not invent yaw while "fixing" tilt.
     orig_jpg, pre_bgr, deskew_meta = _pre_edit_roll_deskew(orig_jpg)
@@ -239,7 +259,12 @@ def run_edit_riverflow(
                 (out.shape[1], out.shape[0]),
                 interpolation=cv2.INTER_AREA,
             )
-        out, pose_fallback = _maybe_pose_face_protect(pre_bgr, out)
+        out, pose_fallback = _maybe_pose_face_protect(
+            pre_bgr,
+            out,
+            prefer_pre_cutout=prefer_pre_cutout,
+        )
+        pose_fallback["crown_gap_ratio"] = round(float(crown.gap_ratio), 3)
 
     bg_mode = config.RIVERFLOW_BG_MODE or "solid"
     cutout = "riverflow" if "riverflow" in use_model.lower() else "openrouter_edit"
@@ -256,6 +281,8 @@ def run_edit_riverflow(
         "pose_fallback": pose_fallback,
         "edit_route": route_meta,
         "holey_hair": holey,
+        "crown_gap": crown.as_dict(),
+
         "background_mode": bg_mode,
         "background_hex_color": (
             config.RIVERFLOW_BG_HEX if bg_mode == "solid" else None
