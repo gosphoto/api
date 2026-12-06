@@ -1,0 +1,251 @@
+{
+  "definition": {
+    "name": "holey_hair_risk",
+    "rule": "BiSeNet CLASS_HAIR in crown band (y p5..p45, x 12..88%): pixels with 150<=luma<=230 and chroma<=40; light_frac>=0.55 AND 160<=luma50<=220 AND chroma50<=35 AND crown_pix>=1500",
+    "meaning": "Light low-chroma crown (gray/silver/platinum) — Gemini often eats into white holes on #FFF"
+  },
+  "positive": [
+    {
+      "stem": "pos_01_20261206T175018Z_in_kitsan_riverflow",
+      "dir": "20261206T175018Z_in_kitsan_riverflow",
+      "in": "in.jpg",
+      "md5": "c5d181dd1ccfd9e02b74a34a6ef20492",
+      "hair_pix": 46947,
+      "crown_pix": 18821,
+      "crown_light_frac": 0.948,
+      "crown_luma50": 194.0,
+      "crown_chroma50": 15.0,
+      "risk": true
+    },
+    {
+      "stem": "pos_02_20261204T054125Z_selfie",
+      "dir": "20261204T054125Z_selfie",
+      "in": "in.jpg",
+      "md5": "80056705f935a63264f48e69b765db48",
+      "hair_pix": 16323,
+      "crown_pix": 6639,
+      "crown_light_frac": 0.784,
+      "crown_luma50": 174.6,
+      "crown_chroma50": 22.0,
+      "risk": true
+    },
+    {
+      "stem": "pos_03_20261204T053809Z_IMG_20261204_083605",
+      "dir": "20261204T053809Z_IMG_20261204_083605",
+      "in": "in.jpg",
+      "md5": "b29cd5cd93b7c3d023efda2c9a21c4f2",
+      "hair_pix": 679595,
+      "crown_pix": 272689,
+      "crown_light_frac": 0.864,
+      "crown_luma50": 184.8,
+      "crown_chroma50": 31.0,
+      "risk": true
+    },
+    {
+      "stem": "pos_04_20261116T160348Z_selfie",
+      "dir": "20261116T160348Z_selfie",
+      "in": "in.jpg",
+      "md5": "d2d0baa6e98e8fa852ce70492366b151",
+      "hair_pix": 48335,
+      "crown_pix": 19659,
+      "crown_light_frac": 0.565,
+      "crown_luma50": 165.9,
+      "crown_chroma50": 27.0,
+      "risk": true
+    },
+    {
+      "stem": "pos_06_20261114T145549Z_IMG_20261105_221111_020",
+      "dir": "20261114T145549Z_IMG_20261105_221111_020",
+      "in": "in.jpg",
+      "md5": "8251379983e5a1d6ddb26fafccc7952d",
+      "hair_pix": 284188,
+      "crown_pix": 114079,
+      "crown_light_frac": 0.757,
+      "crown_luma50": 174.2,
+      "crown_chroma50": 18.0,
+      "risk": true
+    }
+  ],
+  "negative": [
+    {
+      "stem": "neg_01_20261206T172109Z_6b3d1971-783e-496d-9572-c84d31747",
+      "dir": "20261206T172109Z_6b3d1971-783e-496d-9572-c84d3174785c",
+      "in": "in.jpg",
+      "md5": "837481063d40c4cb6543065788057245",
+      "hair_pix": 265628,
+      "crown_pix": 106812,
+      "crown_light_frac": 0.078,
+      "crown_luma50": 95.8,
+      "crown_chroma50": 54.0,
+      "risk": false
+    },
+    {
+      "stem": "neg_02_20261206T165256Z_IMG_20261206_210410",
+      "dir": "20261206T165256Z_IMG_20261206_210410",
+      "in": "in.jpg",
+      "md5": "3147e2f3149fe4fea9adba2c2bf4d2b8",
+      "hair_pix": 159051,
+      "crown_pix": 64000,
+      "crown_light_frac": 0.009,
+      "crown_luma50": 60.7,
+      "crown_chroma50": 34.0,
+      "risk": false
+    },
+    {
+      "stem": "neg_03_20261206T161240Z_20261206_191112",
+      "dir": "20261206T161240Z_20261206_191112",
+      "in": "in.jpg",
+      "md5": "d64dc9085adf800f9b74e1e4c848abd0",
+      "hair_pix": 183962,
+      "crown_pix": 73688,
+      "crown_light_frac": 0.0,
+      "crown_luma50": 80.1,
+      "crown_chroma50": 51.0,
+      "risk": false
+    },
+    {
+      "stem": "neg_04_20261206T160132Z_20261206_185923",
+      "dir": "20261206T160132Z_20261206_185923",
+      "in": "in.jpg",
+      "md5": "547e6f45a79957c007af60a4b97ce827",
+      "hair_pix": 644044,
+      "crown_pix": 258214,
+      "crown_light_frac": 0.024,
+      "crown_luma50": 50.1,
+      "crown_chroma50": 19.0,
+      "risk": false
+    },
+    {
+      "stem": "neg_05_20261206T155318Z_19501",
+      "dir": "20261206T155318Z_19501",
+      "in": "in.jpg",
+      "md5": "37a962a1f315a8ef70a17d64fededc11",
+      "hair_pix": 102000,
+      "crown_pix": 40998,
+      "crown_light_frac": 0.011,
+      "crown_luma50": 10.1,
+      "crown_chroma50": 5.0,
+      "risk": false
+    },
+    {
+      "stem": "neg_06_20261206T153326Z_20261206_175347",
+      "dir": "20261206T153326Z_20261206_175347",
+      "in": "in.jpg",
+      "md5": "a9f73be90efdeea94e096e137d2c625b",
+      "hair_pix": 2931892,
+      "crown_pix": 1065790,
+      "crown_light_frac": 0.026,
+      "crown_luma50": 52.0,
+      "crown_chroma50": 31.0,
+      "risk": false
+    },
+    {
+      "stem": "neg_07_20261206T153154Z_IMG_20261206_175515_956",
+      "dir": "20261206T153154Z_IMG_20261206_175515_956",
+      "in": "in.jpg",
+      "md5": "9a2f6e7f0334d0b0687ce79ae95cab25",
+      "hair_pix": 634912,
+      "crown_pix": 227623,
+      "crown_light_frac": 0.038,
+      "crown_luma50": 61.1,
+      "crown_chroma50": 40.0,
+      "risk": false
+    },
+    {
+      "stem": "neg_08_20261206T151237Z_17965691030723180027475285791712",
+      "dir": "20261206T151237Z_17965691030723180027475285791712",
+      "in": "in.png",
+      "md5": "6bdc210389098ad44bd5c3cf26a22345",
+      "hair_pix": 540597,
+      "crown_pix": 217313,
+      "crown_light_frac": 0.054,
+      "crown_luma50": 97.7,
+      "crown_chroma50": 44.0,
+      "risk": false
+    },
+    {
+      "stem": "neg_09_20261206T150942Z_IMG_20261206_175515_956",
+      "dir": "20261206T150942Z_IMG_20261206_175515_956",
+      "in": "in.png",
+      "md5": "03ee1771fae72011438ef5395c3e9802",
+      "hair_pix": 623856,
+      "crown_pix": 227728,
+      "crown_light_frac": 0.038,
+      "crown_luma50": 60.0,
+      "crown_chroma50": 40.0,
+      "risk": false
+    },
+    {
+      "stem": "neg_10_20261205T190008Z_1000120893",
+      "dir": "20261205T190008Z_1000120893",
+      "in": "in.png",
+      "md5": "b136894596add956670bb974bb7e23b0",
+      "hair_pix": 508727,
+      "crown_pix": 197200,
+      "crown_light_frac": 0.023,
+      "crown_luma50": 30.8,
+      "crown_chroma50": 8.0,
+      "risk": false
+    },
+    {
+      "stem": "neg_11_20261205T162434Z_1000013120",
+      "dir": "20261205T162434Z_1000013120",
+      "in": "in.jpg",
+      "md5": "1f420844694d9ac66866b0d047fc70f8",
+      "hair_pix": 27050,
+      "crown_pix": 10939,
+      "crown_light_frac": 0.029,
+      "crown_luma50": 65.8,
+      "crown_chroma50": 20.0,
+      "risk": false
+    },
+    {
+      "stem": "neg_12_20261205T155206Z_3",
+      "dir": "20261205T155206Z_3",
+      "in": "in.jpg",
+      "md5": "278fe2a2d17dd7fdc07edf3cb95f5bfa",
+      "hair_pix": 853519,
+      "crown_pix": 341582,
+      "crown_light_frac": 0.0,
+      "crown_luma50": 94.9,
+      "crown_chroma50": 105.0,
+      "risk": false
+    },
+    {
+      "stem": "neg_13_20261205T140747Z_94911",
+      "dir": "20261205T140747Z_94911",
+      "in": "in.jpg",
+      "md5": "6400a9fc2207f8e53df2e852f372d2dc",
+      "hair_pix": 687083,
+      "crown_pix": 275991,
+      "crown_light_frac": 0.0,
+      "crown_luma50": 41.8,
+      "crown_chroma50": 14.0,
+      "risk": false
+    },
+    {
+      "stem": "neg_14_20261205T140151Z_94909",
+      "dir": "20261205T140151Z_94909",
+      "in": "in.jpg",
+      "md5": "f39faaa279d7e44a4e0f1ed84986ccbc",
+      "hair_pix": 13813,
+      "crown_pix": 5394,
+      "crown_light_frac": 0.001,
+      "crown_luma50": 65.2,
+      "crown_chroma50": 20.0,
+      "risk": false
+    },
+    {
+      "stem": "neg_15_20261205T124732Z_1000015380",
+      "dir": "20261205T124732Z_1000015380",
+      "in": "in.jpg",
+      "md5": "f7e25690aea3791062431e9d388033b1",
+      "hair_pix": 28010,
+      "crown_pix": 11441,
+      "crown_light_frac": 0.071,
+      "crown_luma50": 108.1,
+      "crown_chroma50": 41.0,
+      "risk": false
+    }
+  ]
+}

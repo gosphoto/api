@@ -56,12 +56,19 @@ def test_run_edit_riverflow_applies_pre_cutout(monkeypatch):
 
     with patch.object(edit_mod, "_decode_image", return_value=src):
         with patch.object(edit_mod, "remove_background", side_effect=fake_remove):
-            with patch.object(edit_mod, "edit_selfie_riverflow", side_effect=fake_gemini):
-                out, meta = edit_mod.run_edit_riverflow(
-                    _jpeg(),
-                    mime="image/jpeg",
-                    model="google/gemini-2.5-flash-image",
-                )
+            with patch.object(
+                edit_mod,
+                "assess_holey_hair_risk",
+                return_value={"risk": False, "reason": "not_light_crown"},
+            ):
+                with patch.object(
+                    edit_mod, "edit_selfie_riverflow", side_effect=fake_gemini
+                ):
+                    out, meta = edit_mod.run_edit_riverflow(
+                        _jpeg(),
+                        mime="image/jpeg",
+                        model="google/gemini-2.5-flash-image",
+                    )
 
     assert out.shape[2] == 3
     assert meta["pre_cutout"]["applied"] is True
@@ -101,12 +108,19 @@ def test_run_edit_riverflow_fail_open_on_cutout_error(monkeypatch):
 
     with patch.object(edit_mod, "_decode_image", return_value=src):
         with patch.object(edit_mod, "remove_background", side_effect=boom):
-            with patch.object(edit_mod, "edit_selfie_riverflow", side_effect=fake_gemini) as g:
-                out, meta = edit_mod.run_edit_riverflow(
-                    _jpeg(),
-                    mime="image/jpeg",
-                    model="google/gemini-2.5-flash-image",
-                )
+            with patch.object(
+                edit_mod,
+                "assess_holey_hair_risk",
+                return_value={"risk": False, "reason": "not_light_crown"},
+            ):
+                with patch.object(
+                    edit_mod, "edit_selfie_riverflow", side_effect=fake_gemini
+                ) as g:
+                    out, meta = edit_mod.run_edit_riverflow(
+                        _jpeg(),
+                        mime="image/jpeg",
+                        model="google/gemini-2.5-flash-image",
+                    )
 
     g.assert_called_once()
     assert meta["pre_cutout"]["ok"] is False
@@ -128,13 +142,20 @@ def test_run_edit_riverflow_skips_without_token(monkeypatch):
     with patch.object(edit_mod, "_decode_image", return_value=src):
         with patch.object(edit_mod, "remove_background") as cut:
             with patch.object(
-                edit_mod, "edit_selfie_riverflow", return_value=gemini_buf.tobytes()
+                edit_mod,
+                "assess_holey_hair_risk",
+                return_value={"risk": False, "reason": "not_light_crown"},
             ):
-                _out, meta = edit_mod.run_edit_riverflow(
-                    _jpeg(),
-                    mime="image/jpeg",
-                    model="google/gemini-2.5-flash-image",
-                )
+                with patch.object(
+                    edit_mod,
+                    "edit_selfie_riverflow",
+                    return_value=gemini_buf.tobytes(),
+                ):
+                    _out, meta = edit_mod.run_edit_riverflow(
+                        _jpeg(),
+                        mime="image/jpeg",
+                        model="google/gemini-2.5-flash-image",
+                    )
 
     cut.assert_not_called()
     assert meta["pre_cutout"]["reason"] == "no_token"

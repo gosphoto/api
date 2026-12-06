@@ -18,6 +18,7 @@ from .compose_bg import composite_on_white, decontaminate_alpha_colors
 from .face_protect import align_edit_to_original, face_protect_mask
 from .gate import _decode_image, _resize_max_side
 from .edit_router import choose_edit_model
+from .holey_hair import assess_holey_hair_risk
 from .openrouter import edit_selfie, edit_selfie_resume, edit_selfie_riverflow
 from .replicate_bg import ReplicateBgError, remove_background
 from .whitening import force_white_background
@@ -99,9 +100,51 @@ def run_edit_riverflow(
     if not ok:
         raise RuntimeError("encode_for_riverflow_failed")
     orig_jpg = buf.tobytes()
+    holey = assess_holey_hair_risk(src_p)
     orig_jpg, pre_cutout = _pre_edit_replicate_cutout(orig_jpg)
     # Transient bytes for pair archive (main pops before meta.json).
     pre_cutout_jpeg = orig_jpg if pre_cutout.get("ok") else b""
+
+    # Light/gray crowns: Gemini eats them into #FFF holes — keep Replicate only.
+    if holey.get("risk"):
+        log.info(
+            "Skip second model reason=holey_hair light_frac=%s luma50=%s chroma50=%s",
+            holey.get("crown_light_frac"),
+            holey.get("crown_luma50"),
+            holey.get("crown_chroma50"),
+        )
+        if pre_cutout.get("ok"):
+            decoded = _decode_any(orig_jpg)
+            if decoded is None:
+                raise RuntimeError("holey_hair cutout decode failed")
+            out = composite_on_white(decoded)
+        else:
+            out = src_p
+        out = _uniform_max_side(out, config.MAX_IMAGE_SIDE)
+        out = force_white_background(out, tol=48)
+        meta_out: dict[str, Any] = {
+            "model": None,
+            "cutout": "replicate_only" if pre_cutout.get("ok") else "skip_second_model",
+            "pre_cutout": pre_cutout,
+            "edit_route": {"model": None, "reason": "holey_hair"},
+            "holey_hair": holey,
+            "skipped_second_model": True,
+            "skip_reason": "holey_hair",
+            "background_mode": config.RIVERFLOW_BG_MODE or "solid",
+            "background_hex_color": config.RIVERFLOW_BG_HEX,
+            "image_size": config.RIVERFLOW_IMAGE_SIZE,
+            "reasoning": None,
+            "face_protected": False,
+            "passes": 0,
+            "prompt": None,
+            "src_size": [int(src_p.shape[1]), int(src_p.shape[0])],
+            "kept_model_aspect": True,
+            "width": int(out.shape[1]),
+            "height": int(out.shape[0]),
+        }
+        if pre_cutout_jpeg:
+            meta_out["_pre_cutout_jpeg"] = pre_cutout_jpeg
+        return out, meta_out
 
     if model:
         use_model = model
@@ -137,11 +180,12 @@ def run_edit_riverflow(
         if reasoning is not None
         else (config.RIVERFLOW_REASONING if cutout == "riverflow" else None)
     )
-    meta_out: dict[str, Any] = {
+    meta_out = {
         "model": use_model,
         "cutout": cutout,
         "pre_cutout": pre_cutout,
         "edit_route": route_meta,
+        "holey_hair": holey,
         "background_mode": bg_mode,
         "background_hex_color": (
             config.RIVERFLOW_BG_HEX if bg_mode == "solid" else None

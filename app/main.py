@@ -709,6 +709,8 @@ def _run_passport_stages(
     cutout = edit_meta.get("cutout") or "riverflow"
     if cutout == "skip_edit":
         edit_stage_name = "skip_edit"
+    elif cutout in ("replicate_only", "skip_second_model"):
+        edit_stage_name = "replicate_only"
     elif cutout == "riverflow":
         edit_stage_name = "riverflow"
     else:
