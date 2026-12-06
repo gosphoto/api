@@ -213,17 +213,16 @@ PASSPORT_HEIGHT = int(
         str(round(PASSPORT_HEIGHT_MM / 25.4 * PASSPORT_DPI)),
     )
 )
-# Crop aim ~75% (~33.8 mm). Gosuslugi 70–80% = FMS head 32–36 mm.
+# Crop base ~75% (~33.8 mm). Gosuslugi 70–80% = FMS head 32–36 mm.
 # Do not hard-fail "oval ≥80%" from §34.3 — it contradicts the 32 mm floor.
 PASSPORT_FACE_RATIO = float(os.getenv("PASSPORT_FACE_RATIO", "0.75"))
 # ---------------------------------------------------------------------------
 # Face size knob: PASSPORT_FACE_RATIO × FACE_SIZE_EXPERIMENT.
-# 2026-09-02: tried 0.95 (heads ~5% smaller → 0.7125). Prod feedback 2026-11-02
-# (zagran / Госуслуги): +5% tighter crop fixes small-head rejects → default 1.0
-# (aim back to 0.75 ≈ 33.8 mm, still inside FMS 32–36 mm / 70–80%).
+# 2026-12-06: Госуслуги soft-reject «лицо слишком крупно» at aim 0.75 →
+# default 0.95 (≈0.7125 / 32.1 mm). Still inside FMS 32–36 mm / 70–80%.
 # One knob — do not scatter multipliers elsewhere. Override via env if needed.
 # ---------------------------------------------------------------------------
-FACE_SIZE_EXPERIMENT = float(os.getenv("FACE_SIZE_EXPERIMENT", "1.0"))
+FACE_SIZE_EXPERIMENT = float(os.getenv("FACE_SIZE_EXPERIMENT", "0.95"))
 FACE_RATIO_MIN = float(os.getenv("FACE_RATIO_MIN", "0.70"))
 FACE_RATIO_MAX = float(os.getenv("FACE_RATIO_MAX", "0.80"))
 
