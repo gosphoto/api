@@ -17,7 +17,6 @@ from .bg import last_cutout_backend, prepare_for_cutout, white_background_local
 from .compose_bg import composite_on_white, decontaminate_alpha_colors
 from .face_protect import (
     align_edit_to_original,
-    apply_face_protect,
     face_protect_mask,
     roll_align_bgr,
 )
@@ -70,7 +69,12 @@ def _maybe_pose_face_protect(
     pre_bgr: np.ndarray,
     gemini_bgr: np.ndarray,
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """If Gemini worsens abs(yaw)+abs(pitch), paste pre-cutout face onto Gemini body."""
+    """If Gemini worsens abs(yaw)+abs(pitch), discard Gemini and keep pre-cutout.
+
+    face_protect paste left bald scalp seams and did not recover yaw/pitch
+    (out yp could exceed both pre and Gemini). Full pre-cutout avoids the seam
+    and keeps the better pose. Kitsan keeps Gemini when pose_ok.
+    """
     y0, p0, r0 = _pose_yaw_pitch(pre_bgr)
     y1, p1, r1 = _pose_yaw_pitch(gemini_bgr)
     pre_yp = abs(y0) + abs(p0)
@@ -96,22 +100,17 @@ def _maybe_pose_face_protect(
     if worsen <= threshold:
         meta["reason"] = "pose_ok"
         return gemini_bgr, meta
-    protected, ok, fp = apply_face_protect(pre_bgr, gemini_bgr)
-    if not ok:
-        meta["reason"] = "face_protect_failed"
-        return gemini_bgr, meta
     meta["applied"] = True
-    meta["mode"] = "face_protect"
-    meta["face_protect"] = fp
+    meta["mode"] = "use_pre_cutout"
     meta["reason"] = "gemini_worsened_yaw_pitch"
     log.info(
-        "Pose fallback face_protect worsen=%.2f thr=%.2f pre_yp=%.2f gem_yp=%.2f",
+        "Pose fallback use_pre_cutout worsen=%.2f thr=%.2f pre_yp=%.2f gem_yp=%.2f",
         worsen,
         threshold,
         pre_yp,
         gem_yp,
     )
-    return protected, meta
+    return pre_bgr.copy(), meta
 
 
 def _pre_edit_replicate_cutout(orig_jpg: bytes) -> tuple[bytes, dict[str, Any]]:
@@ -233,7 +232,7 @@ def run_edit_riverflow(
 
     pose_fallback: dict[str, Any] = {"applied": False, "reason": "no_pre_bgr"}
     if pre_bgr is not None:
-        # Match Gemini canvas size so face_protect align can run.
+        # Match Gemini canvas size so pose compare (and pre return) share HxW.
         if pre_bgr.shape[:2] != out.shape[:2]:
             pre_bgr = cv2.resize(
                 pre_bgr,
