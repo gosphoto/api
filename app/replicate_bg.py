@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -16,6 +17,9 @@ log = logging.getLogger("gosphoto-gate")
 _USER_AGENT = "gosphoto-gate/1.0 (+https://gosphoto.ru)"
 
 _DEFAULT_MODEL = "men1scus/birefnet"
+_THROTTLE_RESET_RE = re.compile(
+    r"resets?\s+in\s+~?\s*(\d+(?:\.\d+)?)\s*s", re.IGNORECASE
+)
 
 
 class ReplicateBgError(RuntimeError):
@@ -68,19 +72,112 @@ def _prediction_input(image_url: str) -> dict[str, Any]:
     }
 
 
+def _safe_body(resp: httpx.Response) -> Any:
+    try:
+        return resp.json()
+    except Exception:
+        return resp.text[:500]
+
+
+def _throttle_detail(body: Any) -> str:
+    if isinstance(body, dict):
+        detail = body.get("detail") or body.get("error") or ""
+        return str(detail)[:240]
+    return str(body)[:240]
+
+
+def _retry_after_seconds(resp: httpx.Response, *, attempt: int) -> float:
+    """Seconds to sleep after a 429. Prefer Retry-After / body, else backoff."""
+    max_wait = float(getattr(config, "REPLICATE_429_MAX_WAIT_SEC", 60) or 60)
+    header = (resp.headers.get("Retry-After") or "").strip()
+    if header.isdigit():
+        return min(float(header), max_wait)
+    body = _safe_body(resp)
+    if isinstance(body, dict):
+        raw = body.get("retry_after")
+        if isinstance(raw, (int, float)) and raw > 0:
+            return min(float(raw), max_wait)
+        if isinstance(raw, str) and raw.strip().isdigit():
+            return min(float(raw.strip()), max_wait)
+        detail = str(body.get("detail") or "")
+        m = _THROTTLE_RESET_RE.search(detail)
+        if m:
+            return min(float(m.group(1)), max_wait)
+    base = float(getattr(config, "REPLICATE_429_BASE_WAIT_SEC", 2) or 2)
+    return min(base * (2 ** max(0, attempt - 1)), max_wait)
+
+
+def _request_with_429_retry(
+    do_request: Callable[[], httpx.Response],
+    *,
+    op: str,
+    counter: dict[str, int] | None = None,
+) -> httpx.Response:
+    """Run ``do_request``; on HTTP 429 sleep and retry up to max attempts."""
+    max_attempts = max(1, int(getattr(config, "REPLICATE_429_MAX_ATTEMPTS", 5) or 5))
+    last: httpx.Response | None = None
+    for attempt in range(1, max_attempts + 1):
+        resp = do_request()
+        last = resp
+        if resp.status_code != 429:
+            if attempt > 1:
+                log.info(
+                    "Replicate recovered after 429 op=%s attempts=%s status=%s",
+                    op,
+                    attempt,
+                    resp.status_code,
+                )
+            return resp
+        body = _safe_body(resp)
+        detail = _throttle_detail(body)
+        if counter is not None:
+            counter["retries_429"] = int(counter.get("retries_429") or 0) + 1
+        if attempt >= max_attempts:
+            log.error(
+                "Replicate 429 exhausted op=%s attempts=%s/%s detail=%s body=%s",
+                op,
+                attempt,
+                max_attempts,
+                detail,
+                body,
+            )
+            return resp
+        delay = _retry_after_seconds(resp, attempt=attempt)
+        log.warning(
+            "Replicate 429 op=%s attempt=%s/%s sleep=%.1fs "
+            "retry_after_hdr=%s detail=%s",
+            op,
+            attempt,
+            max_attempts,
+            delay,
+            (resp.headers.get("Retry-After") or "")[:32],
+            detail,
+        )
+        time.sleep(delay)
+    assert last is not None
+    return last
+
+
+def _raise_http(op: str, resp: httpx.Response) -> None:
+    raise ReplicateBgError(
+        f"Replicate {op} failed ({resp.status_code})",
+        status=resp.status_code,
+        body=_safe_body(resp),
+    )
+
+
 def resolve_version(client: httpx.Client) -> str:
     pinned = (config.REPLICATE_BG_VERSION or "").strip()
     if pinned:
         return pinned
     slug = _model_slug()
     url = f"{config.REPLICATE_API_BASE}/models/{slug}"
-    resp = client.get(url, headers=_headers())
+    resp = _request_with_429_retry(
+        lambda: client.get(url, headers=_headers()),
+        op="model_lookup",
+    )
     if resp.status_code >= 400:
-        raise ReplicateBgError(
-            f"Replicate model lookup failed ({resp.status_code})",
-            status=resp.status_code,
-            body=_safe_body(resp),
-        )
+        _raise_http("model lookup", resp)
     data = resp.json()
     version = ((data.get("latest_version") or {}).get("id") or "").strip()
     if not version:
@@ -88,17 +185,23 @@ def resolve_version(client: httpx.Client) -> str:
     return version
 
 
-def upload_image(client: httpx.Client, image_bytes: bytes, *, filename: str = "in.jpg") -> str:
+def upload_image(
+    client: httpx.Client,
+    image_bytes: bytes,
+    *,
+    filename: str = "in.jpg",
+    counter: dict[str, int] | None = None,
+) -> str:
     """Upload bytes via Files API; return the authenticated get URL."""
     url = f"{config.REPLICATE_API_BASE}/files"
-    files = {"content": (filename, image_bytes, "image/jpeg")}
-    resp = client.post(url, headers=_headers(), files=files)
+
+    def _post() -> httpx.Response:
+        files = {"content": (filename, image_bytes, "image/jpeg")}
+        return client.post(url, headers=_headers(), files=files)
+
+    resp = _request_with_429_retry(_post, op="file_upload", counter=counter)
     if resp.status_code >= 400:
-        raise ReplicateBgError(
-            f"Replicate file upload failed ({resp.status_code})",
-            status=resp.status_code,
-            body=_safe_body(resp),
-        )
+        _raise_http("file upload", resp)
     data = resp.json()
     get_url = ((data.get("urls") or {}).get("get") or "").strip()
     if not get_url:
@@ -111,35 +214,45 @@ def create_prediction(
     *,
     version: str,
     image_url: str,
+    counter: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     url = f"{config.REPLICATE_API_BASE}/predictions"
     payload = {
         "version": version,
         "input": _prediction_input(image_url),
     }
-    resp = client.post(url, headers=_headers(content_type="application/json"), json=payload)
-    if resp.status_code >= 400:
-        raise ReplicateBgError(
-            f"Replicate prediction create failed ({resp.status_code})",
-            status=resp.status_code,
-            body=_safe_body(resp),
+
+    def _post() -> httpx.Response:
+        return client.post(
+            url,
+            headers=_headers(content_type="application/json"),
+            json=payload,
         )
+
+    resp = _request_with_429_retry(_post, op="prediction_create", counter=counter)
+    if resp.status_code >= 400:
+        _raise_http("prediction create", resp)
     return resp.json()
 
 
-def wait_prediction(client: httpx.Client, prediction_id: str) -> dict[str, Any]:
+def wait_prediction(
+    client: httpx.Client,
+    prediction_id: str,
+    *,
+    counter: dict[str, int] | None = None,
+) -> dict[str, Any]:
     url = f"{config.REPLICATE_API_BASE}/predictions/{prediction_id}"
     deadline = time.monotonic() + float(config.REPLICATE_TIMEOUT_SEC)
     interval = max(0.2, float(config.REPLICATE_POLL_INTERVAL_SEC))
     last: dict[str, Any] = {}
     while time.monotonic() < deadline:
-        resp = client.get(url, headers=_headers())
+        resp = _request_with_429_retry(
+            lambda: client.get(url, headers=_headers()),
+            op="prediction_poll",
+            counter=counter,
+        )
         if resp.status_code >= 400:
-            raise ReplicateBgError(
-                f"Replicate prediction poll failed ({resp.status_code})",
-                status=resp.status_code,
-                body=_safe_body(resp),
-            )
+            _raise_http("prediction poll", resp)
         last = resp.json()
         status = (last.get("status") or "").strip()
         if status in ("succeeded", "failed", "canceled"):
@@ -166,8 +279,19 @@ def _output_url(pred: dict[str, Any]) -> str:
     raise ReplicateBgError("Replicate prediction missing output URL", body=pred)
 
 
-def download_bytes(client: httpx.Client, url: str) -> bytes:
-    resp = client.get(url, headers={"User-Agent": _USER_AGENT}, follow_redirects=True)
+def download_bytes(
+    client: httpx.Client,
+    url: str,
+    *,
+    counter: dict[str, int] | None = None,
+) -> bytes:
+    resp = _request_with_429_retry(
+        lambda: client.get(
+            url, headers={"User-Agent": _USER_AGENT}, follow_redirects=True
+        ),
+        op="output_download",
+        counter=counter,
+    )
     if resp.status_code >= 400:
         raise ReplicateBgError(
             f"Replicate output download failed ({resp.status_code})",
@@ -178,13 +302,6 @@ def download_bytes(client: httpx.Client, url: str) -> bytes:
     if not data:
         raise ReplicateBgError("Replicate output download empty")
     return data
-
-
-def _safe_body(resp: httpx.Response) -> Any:
-    try:
-        return resp.json()
-    except Exception:
-        return resp.text[:500]
 
 
 def remove_background(image_bytes: bytes, *, mime: str = "image/jpeg") -> tuple[bytes, dict[str, Any]]:
@@ -198,19 +315,28 @@ def remove_background(image_bytes: bytes, *, mime: str = "image/jpeg") -> tuple[
     meta: dict[str, Any] = {
         "model": _model_slug(),
         "applied": False,
+        "retries_429": 0,
     }
     with httpx.Client(timeout=timeout) as client:
         version = resolve_version(client)
         meta["version"] = version
-        filename = "in.jpg" if "jpeg" in (mime or "").lower() or "jpg" in (mime or "").lower() else "in.png"
-        image_url = upload_image(client, image_bytes, filename=filename)
-        pred = create_prediction(client, version=version, image_url=image_url)
+        filename = (
+            "in.jpg"
+            if "jpeg" in (mime or "").lower() or "jpg" in (mime or "").lower()
+            else "in.png"
+        )
+        image_url = upload_image(
+            client, image_bytes, filename=filename, counter=meta
+        )
+        pred = create_prediction(
+            client, version=version, image_url=image_url, counter=meta
+        )
         pred_id = (pred.get("id") or "").strip()
         if not pred_id:
             raise ReplicateBgError("Replicate prediction missing id", body=pred)
         meta["prediction_id"] = pred_id
         if (pred.get("status") or "") != "succeeded":
-            pred = wait_prediction(client, pred_id)
+            pred = wait_prediction(client, pred_id, counter=meta)
         status = (pred.get("status") or "").strip()
         if status != "succeeded":
             raise ReplicateBgError(
@@ -223,14 +349,15 @@ def remove_background(image_bytes: bytes, *, mime: str = "image/jpeg") -> tuple[
             meta["total_time"] = metrics.get("total_time")
         out_url = _output_url(pred)
         meta["output_url"] = out_url
-        png = download_bytes(client, out_url)
+        png = download_bytes(client, out_url, counter=meta)
     meta["applied"] = True
     meta["ok"] = True
     log.info(
-        "Replicate cutout ok model=%s pred=%s predict_time=%s bytes=%s",
+        "Replicate cutout ok model=%s pred=%s predict_time=%s bytes=%s retries_429=%s",
         meta.get("model"),
         meta.get("prediction_id"),
         meta.get("predict_time"),
         len(png),
+        meta.get("retries_429") or 0,
     )
     return png, meta

@@ -64,7 +64,17 @@ def _pre_edit_replicate_cutout(orig_jpg: bytes) -> tuple[bytes, dict[str, Any]]:
         meta["ok"] = False
         meta["applied"] = False
         meta["error"] = str(exc)[:400]
-        log.warning("Pre-edit Replicate cutout failed (fail-open): %s", exc)
+        status = getattr(exc, "status", None)
+        if status is not None:
+            meta["error_status"] = status
+        if status == 429:
+            log.error(
+                "Pre-edit Replicate cutout 429 after retries (fail-open) err=%s body=%s",
+                exc,
+                str(getattr(exc, "body", None))[:300],
+            )
+        else:
+            log.warning("Pre-edit Replicate cutout failed (fail-open): %s", exc)
         return orig_jpg, meta
 
 

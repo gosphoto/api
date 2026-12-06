@@ -106,6 +106,80 @@ def test_remove_background_requires_token(monkeypatch):
         rb.remove_background(b"x")
 
 
+def test_retry_after_seconds_from_header_and_body():
+    resp = httpx.Response(
+        429,
+        headers={"Retry-After": "7"},
+        json={"detail": "Request was throttled. Your rate limit resets in ~30s."},
+    )
+    assert rb._retry_after_seconds(resp, attempt=1) == 7.0
+
+    resp2 = httpx.Response(
+        429,
+        json={
+            "detail": "Request was throttled. Your rate limit resets in ~12s.",
+            "retry_after": 12,
+        },
+    )
+    assert rb._retry_after_seconds(resp2, attempt=1) == 12.0
+
+
+def test_create_prediction_retries_429_then_ok(monkeypatch):
+    monkeypatch.setattr(config, "REPLICATE_API_TOKEN", "r8_test")
+    monkeypatch.setattr(config, "REPLICATE_429_MAX_ATTEMPTS", 5)
+    monkeypatch.setattr(config, "REPLICATE_429_BASE_WAIT_SEC", 0.01)
+    monkeypatch.setattr(config, "REPLICATE_429_MAX_WAIT_SEC", 1.0)
+    sleeps: list[float] = []
+    monkeypatch.setattr(rb.time, "sleep", lambda s: sleeps.append(s))
+
+    posts = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/predictions" and request.method == "POST":
+            posts["n"] += 1
+            if posts["n"] < 3:
+                return httpx.Response(
+                    429,
+                    headers={"Retry-After": "1"},
+                    json={"detail": "Request was throttled. Your rate limit resets in ~1s."},
+                )
+            return httpx.Response(
+                201, json={"id": "pred-retry", "status": "starting", "output": None}
+            )
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    with httpx.Client(transport=transport, base_url="https://api.replicate.com") as client:
+        pred = rb.create_prediction(
+            client, version="ver", image_url="https://api.replicate.com/v1/files/x"
+        )
+    assert pred["id"] == "pred-retry"
+    assert posts["n"] == 3
+    assert len(sleeps) == 2
+    assert sleeps[0] == 1.0
+
+
+def test_create_prediction_429_exhausted(monkeypatch):
+    monkeypatch.setattr(config, "REPLICATE_API_TOKEN", "r8_test")
+    monkeypatch.setattr(config, "REPLICATE_429_MAX_ATTEMPTS", 2)
+    monkeypatch.setattr(config, "REPLICATE_429_BASE_WAIT_SEC", 0.01)
+    monkeypatch.setattr(rb.time, "sleep", lambda _s: None)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            429,
+            json={"detail": "Request was throttled. Your rate limit resets in ~30s."},
+        )
+
+    transport = httpx.MockTransport(handler)
+    with httpx.Client(transport=transport, base_url="https://api.replicate.com") as client:
+        with pytest.raises(rb.ReplicateBgError, match="429") as ei:
+            rb.create_prediction(
+                client, version="ver", image_url="https://api.replicate.com/v1/files/x"
+            )
+    assert ei.value.status == 429
+
+
 def test_remove_background_prediction_failed(monkeypatch):
     monkeypatch.setattr(config, "REPLICATE_API_TOKEN", "r8_test")
     monkeypatch.setattr(config, "REPLICATE_BG_MODEL", "men1scus/birefnet")
