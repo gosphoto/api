@@ -1,4 +1,4 @@
-"""Hosted background removal via Replicate (default: men1scus/birefnet)."""
+"""Hosted background removal via Replicate (default: 851-labs/background-remover)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ log = logging.getLogger("gosphoto-gate")
 # Cloudflare blocks Python-urllib UA; keep a browser-like client string.
 _USER_AGENT = "gosphoto-gate/1.0 (+https://gosphoto.ru)"
 
-_DEFAULT_MODEL = "men1scus/birefnet"
+_DEFAULT_MODEL = "851-labs/background-remover"
 _THROTTLE_RESET_RE = re.compile(
     r"resets?\s+in\s+~?\s*(\d+(?:\.\d+)?)\s*s", re.IGNORECASE
 )

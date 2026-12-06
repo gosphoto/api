@@ -45,7 +45,7 @@ def test_run_edit_riverflow_applies_pre_cutout(monkeypatch):
         return _png_rgba_cutout(), {
             "applied": True,
             "ok": True,
-            "model": "men1scus/birefnet",
+            "model": "851-labs/background-remover",
             "predict_time": 1.2,
             "prediction_id": "pred-test",
         }

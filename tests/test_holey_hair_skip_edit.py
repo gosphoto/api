@@ -40,7 +40,7 @@ def test_holey_hair_still_calls_second_model(monkeypatch):
         return _png_rgba_cutout(), {
             "applied": True,
             "ok": True,
-            "model": "men1scus/birefnet",
+            "model": "851-labs/background-remover",
             "prediction_id": "pred-holey",
         }
 
@@ -90,7 +90,7 @@ def test_non_holey_still_calls_second_model(monkeypatch):
         return _png_rgba_cutout(), {
             "applied": True,
             "ok": True,
-            "model": "men1scus/birefnet",
+            "model": "851-labs/background-remover",
         }
 
     with patch.object(edit_mod, "_decode_image", return_value=src):
