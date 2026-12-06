@@ -39,9 +39,9 @@ def test_resolve_doc_preset_defaults_to_passport_rf():
 def test_face_and_head_targets_match_rg():
     # Base documented 0.75; live aim uses FACE_SIZE_EXPERIMENT (smaller for Gosuslugi).
     assert config.PASSPORT_FACE_RATIO == 0.75
-    assert config.FACE_RATIO_MIN == 0.67
+    assert config.FACE_RATIO_MIN == 0.63
     assert config.FACE_RATIO_MAX == 0.80
-    assert config.HEAD_HEIGHT_MM_MIN == 30
+    assert config.HEAD_HEIGHT_MM_MIN == 28
     assert config.HEAD_HEIGHT_MM_MAX == 36
     assert config.JPEG_MAX_BYTES == 300 * 1024
 

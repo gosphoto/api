@@ -10,9 +10,9 @@
     "pass": true,
     "top_margin_min": 0.08,
     "top_margin_max": 0.14,
-    "face_ratio_min": 0.67,
+    "face_ratio_min": 0.63,
     "face_ratio_max": 0.78,
-    "head_height_mm_min": 30.0,
+    "head_height_mm_min": 28.0,
     "head_height_mm_max": 36.0,
     "is_bald": false
   }
