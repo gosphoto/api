@@ -17,7 +17,7 @@ import mediapipe as mp
 import numpy as np
 
 from . import config
-from .baldness import analyze_baldness
+from .baldness import DEFAULT_CROWN_FACTOR, analyze_baldness
 from .compliance import measure_compliance
 from .compose_bg import composite_on_white
 from .crop_geom import crop_width_correction
@@ -169,11 +169,10 @@ def crop_passport(bgr: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
 
 
 def _crop_attempts(bald: dict[str, Any] | None = None) -> list[tuple[float, float, float]]:
-    """Fixed crown/face/top geometry grid (baldness steering disabled)."""
-    del bald  # kept in signature for call-site compatibility
+    """Crown/face/top grid; silhouette crown_factor hint only (never bald grid)."""
     face_r = config.crop_face_ratio_aim()
     top_m = config.PASSPORT_TOP_MARGIN
-    return [
+    default: list[tuple[float, float, float]] = [
         (0.45, face_r, top_m),
         (0.50, face_r, 0.10),
         (0.55, max(0.70, face_r - 0.02), 0.09),
@@ -181,6 +180,27 @@ def _crop_attempts(bald: dict[str, Any] | None = None) -> list[tuple[float, floa
         (0.60, max(0.70, face_r - 0.02), 0.10),
         (0.35, min(0.80, face_r + 0.02), 0.10),
     ]
+    bald = bald or {}
+    hinted = float(bald.get("crown_factor") or DEFAULT_CROWN_FACTOR)
+    hinted = float(np.clip(hinted, 0.14, 0.65))
+    # Always the hair/default priority — bald branch removed on purpose.
+    priority: list[tuple[float, float, float]] = [
+        (hinted, face_r, top_m),
+        (hinted, face_r, 0.10),
+        (float(np.clip(hinted - 0.04, 0.14, 0.65)), face_r, 0.10),
+        (float(np.clip(hinted + 0.04, 0.14, 0.65)), max(0.70, face_r - 0.02), 0.11),
+        (hinted, max(0.70, face_r - 0.02), 0.11),
+    ]
+    seen: set[tuple[float, float, float]] = set()
+    out: list[tuple[float, float, float]] = []
+    for item in priority + default:
+        key = (round(item[0], 3), round(item[1], 3), round(item[2], 3))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(item)
+    return out
+
 
 
 def _finalize_crop(cropped: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
