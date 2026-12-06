@@ -40,9 +40,42 @@ class BaldnessAnalysis:
         return asdict(self)
 
 
-def person_mask(bgr: np.ndarray, *, tol: int = 40) -> np.ndarray:
-    """True where pixel is not near-white (subject on passport bg)."""
-    return (255 - bgr.astype(np.int16)).max(axis=2) > tol
+def person_mask(
+    bgr: np.ndarray,
+    *,
+    tol: int = 40,
+    plate_tol: int = 8,
+) -> np.ndarray:
+    """True where pixel is subject on white studio (incl. gray/silver hair).
+
+    Flat #FFF stays background. Light low-chroma *textured* pixels (седина)
+    stay in the mask — otherwise silhouette crown sits on the forehead and
+    false-bald crop zooms the face for Gosuslugi.
+    """
+    px = bgr.astype(np.int16)
+    deficit = (255 - px).max(axis=2)
+    hard = deficit > tol
+
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    mean = cv2.blur(gray, (5, 5))
+    mean_sq = cv2.blur(gray * gray, (5, 5))
+    var = np.maximum(mean_sq - mean * mean, 0.0)
+
+    b_ch, g_ch, r_ch = px[:, :, 0], px[:, :, 1], px[:, :, 2]
+    chroma = np.maximum(np.maximum(r_ch, g_ch), b_ch) - np.minimum(
+        np.minimum(r_ch, g_ch), b_ch
+    )
+    luma = 0.114 * b_ch + 0.587 * g_ch + 0.299 * r_ch
+
+    # Gray/silver/platinum strands: off pure plate, cool, not a flat wall.
+    light_hair = (
+        (deficit > plate_tol)
+        & (deficit <= tol)
+        & (luma >= 160)
+        & (chroma <= 40)
+        & (var >= 8.0)
+    )
+    return hard | light_hair
 
 
 def silhouette_top_y(
@@ -52,7 +85,7 @@ def silhouette_top_y(
     half_width: float,
     tol: int = 40,
 ) -> float | None:
-    """Topmost non-white row in a vertical band around face midline."""
+    """Topmost subject row in a vertical band around face midline."""
     h, w = bgr.shape[:2]
     if h < 8 or w < 8:
         return None
@@ -66,6 +99,37 @@ def silhouette_top_y(
     if rows.size == 0:
         return None
     return float(rows[0])
+
+
+def _bisenet_hair_top_y(
+    bgr: np.ndarray,
+    *,
+    forehead_y: float,
+    mid_x: float,
+    half_width: float,
+) -> tuple[float | None, int]:
+    """Top of BiSeNet CLASS_HAIR in the mid band + hair pixels above forehead."""
+    try:
+        from .face_parse import CLASS_HAIR, parse_mask
+
+        hair = parse_mask(bgr) == CLASS_HAIR
+    except Exception:
+        return None, 0
+    h, w = bgr.shape[:2]
+    x0 = max(0, int(mid_x - half_width))
+    x1 = min(w, int(mid_x + half_width) + 1)
+    if x1 <= x0 or h < 8:
+        return None, 0
+    band = hair[:, x0:x1]
+    above = band[: max(1, int(forehead_y)), :]
+    hair_above = int(above.sum())
+    rows = np.flatnonzero(band.any(axis=1))
+    if rows.size == 0:
+        return None, hair_above
+    top = float(rows[0])
+    if top >= forehead_y:
+        return None, hair_above
+    return top, hair_above
 
 
 def classify_gap_ratio(gap_ratio: float) -> BaldnessAnalysis:
@@ -106,11 +170,15 @@ def analyze_baldness(bgr: np.ndarray) -> BaldnessAnalysis:
     face_span = max(chin_y - forehead_y, 1.0)
     mid_x = ((lm[_LEFT_EYE].x + lm[_RIGHT_EYE].x) / 2.0) * w
 
-    sil_y = silhouette_top_y(
-        bgr,
-        mid_x=mid_x,
-        half_width=max(face_span * 0.35, w * 0.08),
+    half_w = max(face_span * 0.35, w * 0.08)
+    sil_y = silhouette_top_y(bgr, mid_x=mid_x, half_width=half_w)
+    hair_y, hair_above = _bisenet_hair_top_y(
+        bgr, forehead_y=forehead_y, mid_x=mid_x, half_width=half_w
     )
+    # Prefer the higher crown (hair top) when BiSeNet sees gray/light locks.
+    if hair_y is not None and (sil_y is None or hair_y < sil_y):
+        sil_y = hair_y
+
     if sil_y is None or sil_y >= forehead_y:
         return BaldnessAnalysis(
             is_bald=False,
@@ -122,6 +190,18 @@ def analyze_baldness(bgr: np.ndarray) -> BaldnessAnalysis:
 
     gap_ratio = (forehead_y - sil_y) / face_span
     analysis = classify_gap_ratio(gap_ratio)
+    # Gray/silver hair is still hair — never take the bald crop grid.
+    if analysis.is_bald and hair_above >= 800:
+        return BaldnessAnalysis(
+            is_bald=False,
+            confidence=round(min(0.9, 0.45 + hair_above / 20000.0), 3),
+            gap_ratio=round(float(gap_ratio), 3),
+            crown_factor=round(
+                float(np.clip(max(gap_ratio, DEFAULT_CROWN_FACTOR), MIN_CROWN_FACTOR, MAX_CROWN_FACTOR)),
+                3,
+            ),
+            source="bisenet_hair",
+        )
     return analysis
 
 
@@ -137,12 +217,34 @@ def estimate_crown_y(
     chin_y = lm[_CHIN].y * h
     face_span = max(chin_y - forehead_y, 1.0)
     mid_x = ((lm[_LEFT_EYE].x + lm[_RIGHT_EYE].x) / 2.0) * w
-    sil_y = silhouette_top_y(
-        bgr,
-        mid_x=mid_x,
-        half_width=max(face_span * 0.35, w * 0.08),
+    half_w = max(face_span * 0.35, w * 0.08)
+    sil_y = silhouette_top_y(bgr, mid_x=mid_x, half_width=half_w)
+    hair_y, hair_above = _bisenet_hair_top_y(
+        bgr, forehead_y=forehead_y, mid_x=mid_x, half_width=half_w
     )
+    if hair_y is not None and (sil_y is None or hair_y < sil_y):
+        sil_y = hair_y
     if sil_y is not None and sil_y < forehead_y:
         gap_ratio = (forehead_y - sil_y) / face_span
-        return float(sil_y), classify_gap_ratio(gap_ratio)
+        analysis = classify_gap_ratio(gap_ratio)
+        if analysis.is_bald and hair_above >= 800:
+            analysis = BaldnessAnalysis(
+                is_bald=False,
+                confidence=round(min(0.9, 0.45 + hair_above / 20000.0), 3),
+                gap_ratio=round(float(gap_ratio), 3),
+                crown_factor=round(
+                    float(
+                        np.clip(
+                            max(gap_ratio, DEFAULT_CROWN_FACTOR),
+                            MIN_CROWN_FACTOR,
+                            MAX_CROWN_FACTOR,
+                        )
+                    ),
+                    3,
+                ),
+                source="bisenet_hair",
+            )
+            # Use default crown height for geometry when hair denied bald.
+            return forehead_y - float(analysis.crown_factor) * face_span, analysis
+        return float(sil_y), analysis
     return forehead_y - float(crown_factor) * face_span, None
