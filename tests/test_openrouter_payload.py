@@ -72,9 +72,6 @@ def test_gosuslugi_prompt_is_resume_with_white_bg_no_skin_retouch():
     assert "re-cut" not in g
     assert "hair mass" in g
     assert "swiss-cheese" in g
-    assert "zero tolerance" in g
-    assert "moth-eaten" in g
-    assert "grow the white plate" in g
     assert "do not tidy" in g
     assert "hair tidy" not in g
     assert "stick out" not in g
@@ -89,11 +86,11 @@ def test_gosuslugi_prompt_is_resume_with_white_bg_no_skin_retouch():
     s = GOSUSLUGI_SCORING_PROMPT.lower()
     assert "stick out" not in s
     assert "full hair silhouette" in s or "hair silhouette" in s
-    assert "zero holes" in s or "bites" in s
     assert "bleached speckles" not in s
     assert "flyaway" not in s
     assert "wisps" not in s
     assert "wall halo" not in s
+    assert "salt-pepper" not in s
     assert not any(r.get("key") == "hair_integrity" for r in GOSUSLUGI_SCORING_RUBRIC)
     assert "face oval" in g
     assert "sweep" in g or "part" in g
