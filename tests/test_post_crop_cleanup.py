@@ -42,7 +42,7 @@ def test_post_crop_prompt_only_cleans_background():
     assert "особенно контролируй фон за волосами или косичками" in POST_CROP_CLEANUP_PROMPT
 
 
-def test_cleanup_runs_before_final_soft_whitening(monkeypatch):
+def test_cleanup_returns_model_output_without_whitening(monkeypatch):
     source = np.full((100, 70, 3), 241, np.uint8)
     calls: list[str] = []
 
@@ -58,16 +58,11 @@ def test_cleanup_runs_before_final_soft_whitening(monkeypatch):
         assert prompt == POST_CROP_CLEANUP_PROMPT
         return _jpeg(255)
 
-    def fake_whiten(image, tol=52, *, soften=True):
-        calls.append("soften" if soften else "no-soften")
-        return image
-
     monkeypatch.setattr(crop, "edit_selfie_riverflow", fake_edit)
-    monkeypatch.setattr(crop, "force_white_background", fake_whiten)
 
     out, meta = crop._finalize_crop(source)
 
-    assert calls == ["model", "soften"]
+    assert calls == ["model"]
     assert out.shape == source.shape
     assert meta == {
         "applied": True,
@@ -85,11 +80,6 @@ def test_cleanup_failure_falls_back_to_selected_crop(monkeypatch):
         crop,
         "edit_selfie_riverflow",
         lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("model down")),
-    )
-    monkeypatch.setattr(
-        crop,
-        "force_white_background",
-        lambda image, tol=52, *, soften=True: image,
     )
 
     out, meta = crop._finalize_crop(source)
@@ -164,11 +154,6 @@ def test_cleanup_skipped_when_disabled(monkeypatch):
         crop,
         "edit_selfie_riverflow",
         lambda *args, **kwargs: called.append("model") or _jpeg(255),
-    )
-    monkeypatch.setattr(
-        crop,
-        "force_white_background",
-        lambda image, tol=52, *, soften=True: image,
     )
 
     out, meta = crop._finalize_crop(source)

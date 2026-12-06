@@ -23,7 +23,6 @@ from .compose_bg import composite_on_white
 from .crop_geom import crop_width_correction
 from .gate import _landmarker
 from .openrouter import POST_CROP_CLEANUP_PROMPT, edit_selfie_riverflow
-from .whitening import force_white_background
 
 log = logging.getLogger("gosphoto-gate")
 
@@ -217,7 +216,7 @@ def _crop_attempts(bald: dict[str, Any]) -> list[tuple[float, float, float]]:
 
 
 def _finalize_crop(cropped: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
-    """Optional second Gemini pass (off by default — widens faces), then local whitening."""
+    """Optional second Gemini pass (off by default — widens faces). No local bleach."""
     model = config.POST_CROP_CLEANUP_MODEL or config.RIVERFLOW_MODEL
     meta: dict[str, Any] = {"applied": False, "model": model}
     cleaned = cropped
@@ -263,7 +262,7 @@ def _finalize_crop(cropped: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
             else "openrouter_key_missing"
         )
 
-    return force_white_background(cleaned, tol=55, soften=True), meta
+    return cleaned, meta
 
 
 def _finalize_with_compliance(
@@ -290,7 +289,7 @@ def _finalize_with_compliance(
         failed_checks = [
             key for key, passed in (comp.get("checks") or {}).items() if not passed
         ]
-        finalized = force_white_background(cropped, tol=55, soften=True)
+        finalized = cropped
         comp = measure_compliance(
             finalized,
             expected_width=out_w,
@@ -345,7 +344,6 @@ def run_crop_stage(
                 out_w=out_w,
                 out_h=out_h,
             )
-            cropped = force_white_background(cropped, tol=55, soften=False)
             comp = measure_compliance(
                 cropped,
                 expected_width=out_w,
@@ -387,7 +385,6 @@ def run_crop_stage(
             (out_w, out_h),
             interpolation=cv2.INTER_AREA,
         )
-        cropped = force_white_background(cropped, tol=55, soften=False)
         baseline_comp = measure_compliance(
             cropped,
             expected_width=out_w,
