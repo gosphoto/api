@@ -1,4 +1,4 @@
-"""Hosted background removal via Replicate (851-labs/background-remover)."""
+"""Hosted background removal via Replicate (default: men1scus/birefnet)."""
 
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ log = logging.getLogger("gosphoto-gate")
 
 # Cloudflare blocks Python-urllib UA; keep a browser-like client string.
 _USER_AGENT = "gosphoto-gate/1.0 (+https://gosphoto.ru)"
+
+_DEFAULT_MODEL = "men1scus/birefnet"
 
 
 class ReplicateBgError(RuntimeError):
@@ -39,10 +41,31 @@ def _headers(*, content_type: str | None = None) -> dict[str, str]:
 
 
 def _model_slug() -> str:
-    slug = (config.REPLICATE_BG_MODEL or "851-labs/background-remover").strip()
+    slug = (config.REPLICATE_BG_MODEL or _DEFAULT_MODEL).strip()
     if "/" not in slug:
         raise ReplicateBgError(f"invalid REPLICATE_BG_MODEL: {slug!r}")
     return slug
+
+
+def _prediction_input(image_url: str) -> dict[str, Any]:
+    """Build model-specific prediction input.
+
+    BiRefNet (men1scus/birefnet): image + resolution.
+    Legacy 851-labs/background-remover: rgba PNG soft matte.
+    """
+    slug = _model_slug().lower()
+    if "birefnet" in slug:
+        resolution = (getattr(config, "REPLICATE_BG_RESOLUTION", "") or "1024x1024").strip()
+        if "x" not in resolution:
+            resolution = "1024x1024"
+        return {"image": image_url, "resolution": resolution}
+    return {
+        "image": image_url,
+        "format": "png",
+        "background_type": "rgba",
+        "threshold": 0,
+        "reverse": False,
+    }
 
 
 def resolve_version(client: httpx.Client) -> str:
@@ -92,13 +115,7 @@ def create_prediction(
     url = f"{config.REPLICATE_API_BASE}/predictions"
     payload = {
         "version": version,
-        "input": {
-            "image": image_url,
-            "format": "png",
-            "background_type": "rgba",
-            "threshold": 0,
-            "reverse": False,
-        },
+        "input": _prediction_input(image_url),
     }
     resp = client.post(url, headers=_headers(content_type="application/json"), json=payload)
     if resp.status_code >= 400:

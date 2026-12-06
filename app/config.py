@@ -75,7 +75,7 @@ SKIP_EDIT_IF_READY = os.getenv("SKIP_EDIT_IF_READY", "0").strip().lower() in (
 EDIT_CUTOUT = os.getenv("EDIT_CUTOUT", "silueta").strip().lower()
 REMBG_MODEL = os.getenv("REMBG_MODEL", "u2netp").strip()
 MIN_PROCESS_SIDE = int(os.getenv("MIN_PROCESS_SIDE", "900"))
-# Hosted cutout before Gemini/Riverflow edit (Replicate 851-labs/background-remover).
+# Hosted cutout before Gemini/Riverflow edit (Replicate men1scus/birefnet).
 PRE_EDIT_REPLICATE_CUTOUT = os.getenv(
     "PRE_EDIT_REPLICATE_CUTOUT", "1"
 ).strip().lower() in ("1", "true", "yes", "on")
@@ -88,8 +88,10 @@ REPLICATE_API_BASE = os.getenv(
     "REPLICATE_API_BASE", "https://api.replicate.com/v1"
 ).rstrip("/")
 REPLICATE_BG_MODEL = os.getenv(
-    "REPLICATE_BG_MODEL", "851-labs/background-remover"
+    "REPLICATE_BG_MODEL", "men1scus/birefnet"
 ).strip()
+# Optional BiRefNet WxH; empty → 1024x1024 (model default-friendly).
+REPLICATE_BG_RESOLUTION = os.getenv("REPLICATE_BG_RESOLUTION", "1024x1024").strip()
 # Optional pin; empty → resolve latest_version from the model endpoint.
 REPLICATE_BG_VERSION = os.getenv("REPLICATE_BG_VERSION", "").strip()
 REPLICATE_TIMEOUT_SEC = float(os.getenv("REPLICATE_TIMEOUT_SEC", "60"))

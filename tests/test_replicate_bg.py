@@ -25,6 +25,8 @@ def _png_rgba(w: int = 8, h: int = 8) -> bytes:
 
 def test_remove_background_happy_path(monkeypatch):
     monkeypatch.setattr(config, "REPLICATE_API_TOKEN", "r8_test")
+    monkeypatch.setattr(config, "REPLICATE_BG_MODEL", "men1scus/birefnet")
+    monkeypatch.setattr(config, "REPLICATE_BG_RESOLUTION", "1024x1024")
     monkeypatch.setattr(config, "REPLICATE_BG_VERSION", "ver-abc")
     monkeypatch.setattr(config, "REPLICATE_TIMEOUT_SEC", 5.0)
     monkeypatch.setattr(config, "REPLICATE_POLL_INTERVAL_SEC", 0.01)
@@ -45,8 +47,9 @@ def test_remove_background_happy_path(monkeypatch):
         if request.url.path == "/v1/predictions" and request.method == "POST":
             body = json.loads(request.content.decode())
             assert body["version"] == "ver-abc"
-            assert body["input"]["background_type"] == "rgba"
-            assert body["input"]["threshold"] == 0
+            assert body["input"]["image"].startswith("https://")
+            assert body["input"]["resolution"] == "1024x1024"
+            assert "background_type" not in body["input"]
             return httpx.Response(
                 201,
                 json={"id": "pred1", "status": "starting", "output": None},
@@ -82,10 +85,19 @@ def test_remove_background_happy_path(monkeypatch):
     assert out == png
     assert meta["ok"] is True
     assert meta["applied"] is True
+    assert meta["model"] == "men1scus/birefnet"
     assert meta["prediction_id"] == "pred1"
     assert meta["predict_time"] == 1.5
     assert any(c.startswith("POST /v1/files") for c in calls)
     assert any(c.startswith("POST /v1/predictions") for c in calls)
+
+
+def test_prediction_input_legacy_851(monkeypatch):
+    monkeypatch.setattr(config, "REPLICATE_BG_MODEL", "851-labs/background-remover")
+    inp = rb._prediction_input("https://example.com/in.jpg")
+    assert inp["background_type"] == "rgba"
+    assert inp["threshold"] == 0
+    assert "resolution" not in inp
 
 
 def test_remove_background_requires_token(monkeypatch):
@@ -96,6 +108,7 @@ def test_remove_background_requires_token(monkeypatch):
 
 def test_remove_background_prediction_failed(monkeypatch):
     monkeypatch.setattr(config, "REPLICATE_API_TOKEN", "r8_test")
+    monkeypatch.setattr(config, "REPLICATE_BG_MODEL", "men1scus/birefnet")
     monkeypatch.setattr(config, "REPLICATE_BG_VERSION", "ver-abc")
     monkeypatch.setattr(config, "REPLICATE_TIMEOUT_SEC", 5.0)
     monkeypatch.setattr(config, "REPLICATE_POLL_INTERVAL_SEC", 0.01)

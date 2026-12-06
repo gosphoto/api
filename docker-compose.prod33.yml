@@ -36,7 +36,7 @@ services:
       # Hosted cutout before Gemini (token from .env)
       PRE_EDIT_REPLICATE_CUTOUT: ${PRE_EDIT_REPLICATE_CUTOUT:-1}
       REPLICATE_API_TOKEN: ${REPLICATE_API_TOKEN:-}
-      REPLICATE_BG_MODEL: ${REPLICATE_BG_MODEL:-851-labs/background-remover}
+      REPLICATE_BG_MODEL: ${REPLICATE_BG_MODEL:-men1scus/birefnet}
       REPLICATE_TIMEOUT_SEC: ${REPLICATE_TIMEOUT_SEC:-60}
       # Local ONNX fallback if Riverflow fails
       EDIT_CUTOUT: ${EDIT_CUTOUT:-silueta}
