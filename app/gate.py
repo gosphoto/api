@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from functools import lru_cache
@@ -20,6 +21,8 @@ from .gate_warnings import (
     soft_warning_for_illumination,
     soft_warnings_for_face_height,
 )
+
+log = logging.getLogger("gosphoto-gate")
 
 # MediaPipe Face Mesh indices
 _LEFT_EYE_OUTER = 33
@@ -442,14 +445,11 @@ def validate_image(data: bytes) -> GateResult:
             bisenet_mask_png=bisenet_mask,
         )
     if blur < config.MIN_BLUR_VARIANCE:
-        return GateResult(
-            False,
-            "blur",
-            _MESSAGES["blur"],
-            1,
-            metrics,
-            bisenet_overlay_png=bisenet_overlay,
-            bisenet_mask_png=bisenet_mask,
+        metrics["blur_low"] = True
+        log.info(
+            "gate: low blur=%.2f (< %.1f), passing through",
+            blur,
+            config.MIN_BLUR_VARIANCE,
         )
 
     # OFIQ IlluminationUniformity — hard reject only for extreme side light.
