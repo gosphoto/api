@@ -64,6 +64,10 @@ _MESSAGES = {
         "на Госуслугах. Поднимите или уберите чёлку с бровей/глаз и "
         "загрузите снова."
     ),
+    "hair_on_cheek": (
+        "Волосы закрывают часть лица. Уберите пряди за уши, чтобы были "
+        "полностью видны брови и скулы, и переснимите фото."
+    ),
     "decode_error": "Не удалось прочитать изображение",
 }
 
@@ -418,11 +422,16 @@ def validate_image(data: bytes) -> GateResult:
         bisenet_overlay = bangs_scores.pop("bisenet_overlay_png", None)
         bisenet_mask = bangs_scores.pop("bisenet_mask_png", None)
         metrics["bangs"] = bangs_scores
+        hair_reason = None
         if bangs_scores.get("bangs_on_brows"):
+            hair_reason = "bangs_on_brows"
+        elif bangs_scores.get("hair_on_cheek"):
+            hair_reason = "hair_on_cheek"
+        if hair_reason:
             return GateResult(
                 False,
-                "bangs_on_brows",
-                _MESSAGES["bangs_on_brows"],
+                hair_reason,
+                _MESSAGES[hair_reason],
                 1,
                 metrics,
                 bisenet_overlay_png=bisenet_overlay,

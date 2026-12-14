@@ -152,6 +152,11 @@ BANGS_BROW_TOUCH_MIN = float(os.getenv("BANGS_BROW_TOUCH_MIN", "0.33"))
 BANGS_BROWS_MISSING_MID_MIN = float(os.getenv("BANGS_BROWS_MISSING_MID_MIN", "0.25"))
 BANGS_BROW_DILATE_PX = int(os.getenv("BANGS_BROW_DILATE_PX", "10"))
 BANGS_SKIN_DILATE_PX = int(os.getenv("BANGS_SKIN_DILATE_PX", "6"))
+# Fraction of one MediaPipe region covered by hair. The two partial
+# thresholds apply together, only on the same side of the face.
+CHEEK_HAIR_MIN = float(os.getenv("CHEEK_HAIR_MIN", "0.18"))
+SIDE_STRAND_CHEEK_MIN = float(os.getenv("SIDE_STRAND_CHEEK_MIN", "0.10"))
+SIDE_STRAND_BROW_MIN = float(os.getenv("SIDE_STRAND_BROW_MIN", "0.04"))
 
 # OpenRouter edit (optional / fallback)
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
