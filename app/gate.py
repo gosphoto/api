@@ -287,6 +287,23 @@ def _pose_score(
     return score
 
 
+@dataclass(frozen=True)
+class _Orientation:
+    yaw: float
+    pitch: float
+    roll: float
+    blur: float
+    upright: bool
+    face_cy: float
+    face_h: float
+
+    def score(self, *, limit_roll: bool = False) -> float:
+        # A false upright mesh on an inverted head can have almost zero roll.
+        # Between plausible opposites, cap its advantage at 10% of frame height.
+        roll = min(abs(self.roll), 5.0) if limit_roll else self.roll
+        return _pose_score(self.yaw, self.pitch, roll, self.upright, self.face_cy)
+
+
 def upright_image(data: bytes) -> tuple[bytes | None, dict[str, Any]]:
     """
     Pick the best 0/90/180/270 orientation (sideways / inverted phone photos).
@@ -298,56 +315,54 @@ def upright_image(data: bytes) -> tuple[bytes | None, dict[str, Any]]:
         return None, {"rotation_deg": 0}
 
     src = _resize_max_side(src, config.MAX_IMAGE_SIDE)
-    best_k = 0
-    best_score = float("inf")
-    best_bgr = src
-    best_stats: (
-        tuple[int, float, float, float, float, bool, float, float] | None
-    ) = None
-
+    candidates: dict[int, _Orientation] = {}
     for k in (0, 1, 2, 3):
         cand = src if k == 0 else np.ascontiguousarray(np.rot90(src, k))
         face_count, yaw, pitch, roll, blur, upright, face_cy, face_h, _lm = (
             _analyze_bgr(cand)
         )
-        if face_count != 1:
-            continue
-        score = _pose_score(yaw, pitch, roll, upright, face_cy)
-        if score < best_score:
-            best_score = score
-            best_k = k
-            best_bgr = cand
-            best_stats = (
-                face_count,
-                yaw,
-                pitch,
-                roll,
-                blur,
-                upright,
-                face_cy,
-                face_h,
+        if face_count == 1:
+            candidates[k] = _Orientation(
+                yaw, pitch, roll, blur, upright, face_cy, face_h
             )
 
-    meta: dict[str, Any] = {"rotation_deg": int(best_k * 90)}
-    if best_stats is not None:
-        _, yaw, pitch, roll, blur, upright, face_cy, face_h = best_stats
-        meta.update(
-            {
-                "upright_yaw": round(yaw, 2),
-                "upright_pitch": round(pitch, 2),
-                "upright_roll": round(roll, 2),
-                "upright_blur": round(blur, 2),
-                "chin_below_forehead": upright,
-                "face_center_y": round(face_cy, 3),
-                "face_height_frac": round(face_h, 3),
-            }
-        )
+    if not candidates:
+        return data, {"rotation_deg": 0}
+
+    # Keep the full pose score for choosing the axis (portrait vs sideways).
+    best_k = min(candidates, key=lambda k: candidates[k].score())
+    best = candidates[best_k]
+    other_k = (best_k + 2) % 4
+    other = candidates.get(other_k)
+    # Only reconsider a low mesh when the opposite puts the face above center.
+    # For similarly framed faces the original roll is a useful tie-breaker.
+    if (
+        other is not None
+        and best.upright
+        and other.upright
+        and best.face_cy > 0.6
+        and other.face_cy < 0.5
+        and max(abs(best.roll), abs(other.roll)) <= config.MAX_ROLL_DEG
+        and other.score(limit_roll=True) < best.score(limit_roll=True)
+    ):
+        best_k, best = other_k, other
+
+    meta: dict[str, Any] = {
+        "rotation_deg": best_k * 90,
+        "upright_yaw": round(best.yaw, 2),
+        "upright_pitch": round(best.pitch, 2),
+        "upright_roll": round(best.roll, 2),
+        "upright_blur": round(best.blur, 2),
+        "chin_below_forehead": best.upright,
+        "face_center_y": round(best.face_cy, 3),
+        "face_height_frac": round(best.face_h, 3),
+    }
 
     if best_k == 0:
         # Keep original bytes when no rotation needed (preserve quality).
         return data, meta
 
-    encoded = _encode_jpeg(best_bgr)
+    encoded = _encode_jpeg(np.ascontiguousarray(np.rot90(src, best_k)))
     return encoded, meta
 
 

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.gate import validate_image
+import cv2
+import pytest
+
+from app.gate import prepare_upload, validate_image
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "bangs_scope"
 WITH_BANGS = FIXTURES / "with_bangs_img4761.jpg"
@@ -35,3 +38,22 @@ def test_with_bangs_img4761_is_rejected():
     assert bangs.get("bangs_on_brows") is True
     assert gate.bisenet_mask_png
     assert gate.bisenet_overlay_png
+
+
+@pytest.mark.parametrize("photo,has_bangs", [(NO_BANGS, False), (WITH_BANGS, True)])
+@pytest.mark.parametrize("rotation", [0, 180])
+def test_prepare_upload_preserves_bangs_decision(photo, has_bangs, rotation):
+    data = photo.read_bytes()
+    if rotation:
+        inverted = cv2.rotate(cv2.imread(str(photo)), cv2.ROTATE_180)
+        ok, encoded = cv2.imencode(".png", inverted)
+        assert ok
+        data = encoded.tobytes()
+
+    oriented, gate = prepare_upload(data)
+    assert gate.metrics["rotation_deg"] == rotation
+    if not rotation:
+        assert oriented == data
+    assert gate.bisenet_mask_png
+    assert gate.metrics["bangs"]["bangs_on_brows"] is has_bangs
+    assert (gate.reason == "bangs_on_brows") is has_bangs
