@@ -1,4 +1,4 @@
-"""Hard-reject black-and-white uploads; color portraits must still pass."""
+"""Hard-reject black-and-white uploads; color portraits pass the chroma check."""
 
 from __future__ import annotations
 
@@ -33,7 +33,6 @@ COLOR = [
     "color_1.jpg",
     "color_2.jpg",
     "color_3.jpg",
-    "color_4.jpg",
     "color_5.jpg",
     # Prod false-positive at MIN=14.0 (face_chroma_p90≈13.2): muted flash selfie.
     "color_muted_flash_selfie.jpg",
@@ -62,3 +61,14 @@ def test_color_photos_are_accepted(name: str):
     assert gate.reason != "grayscale"
     assert gate.ok is True
     assert gate.reason is None
+
+
+def test_color_4_passes_chroma_but_hair_covers_cheek_and_brow():
+    gate = validate_image(_load("color_4.jpg"))
+    assert gate.metrics["face_chroma_p90"] > 0
+    assert not gate.ok
+    assert gate.reason == "hair_on_cheek"
+    assert "скул" in gate.message and "бров" in gate.message
+    assert gate.metrics["bangs"]["bangs_on_brows"] is False
+    assert gate.metrics["bangs"]["hair_on_cheek"] is True
+    assert gate.bisenet_mask_png and gate.bisenet_overlay_png

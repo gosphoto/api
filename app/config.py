@@ -83,10 +83,8 @@ PRE_EDIT_REPLICATE_CUTOUT = os.getenv(
 PRE_EDIT_DECONTAMINATE = os.getenv(
     "PRE_EDIT_DECONTAMINATE", "1"
 ).strip().lower() in ("1", "true", "yes", "on")
-# After Gemini: if abs(yaw)+abs(pitch) is worse than pre-cutout by more than
-# this many degrees, paste the pre-cutout face (keeps suit, restores pose).
-# Bald_elder 2026-12-06: Gemini worsened yaw+pitch by ~0.63° → Gosuslugi soft
-# reject «лицо направлено не прямо»; 0.4° catches that without hair regressions.
+# Unused: after Gemini we keep the Gemini frame. Pose fallback no longer
+# restores the pre-cutout when yaw/pitch look worse.
 EDIT_POSE_FALLBACK_DEG = float(os.getenv("EDIT_POSE_FALLBACK_DEG", "0.4"))
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "").strip()
 REPLICATE_API_BASE = os.getenv(
@@ -152,6 +150,11 @@ BANGS_BROW_TOUCH_MIN = float(os.getenv("BANGS_BROW_TOUCH_MIN", "0.33"))
 BANGS_BROWS_MISSING_MID_MIN = float(os.getenv("BANGS_BROWS_MISSING_MID_MIN", "0.25"))
 BANGS_BROW_DILATE_PX = int(os.getenv("BANGS_BROW_DILATE_PX", "10"))
 BANGS_SKIN_DILATE_PX = int(os.getenv("BANGS_SKIN_DILATE_PX", "6"))
+# Fraction of one MediaPipe region covered by hair. The two partial
+# thresholds apply together, only on the same side of the face.
+CHEEK_HAIR_MIN = float(os.getenv("CHEEK_HAIR_MIN", "0.18"))
+SIDE_STRAND_CHEEK_MIN = float(os.getenv("SIDE_STRAND_CHEEK_MIN", "0.10"))
+SIDE_STRAND_BROW_MIN = float(os.getenv("SIDE_STRAND_BROW_MIN", "0.04"))
 
 # OpenRouter edit (optional / fallback)
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()

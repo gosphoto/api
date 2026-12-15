@@ -21,14 +21,11 @@ from .face_protect import (
     face_protect_mask,
     roll_align_bgr,
 )
-from .gate import _analyze_bgr, _decode_image, _resize_max_side
+from .gate import _decode_image, _resize_max_side
 from .edit_router import choose_edit_model
 from .holey_hair import assess_holey_hair_risk
 from .openrouter import edit_selfie, edit_selfie_resume, edit_selfie_riverflow
 from .replicate_bg import ReplicateBgError, remove_background
-
-# Crown gap above face: kitsan-like tall hair keeps Gemini densify on pose worsen.
-_POSE_PRE_CUTOUT_GAP_MAX = 0.95
 
 log = logging.getLogger("gosphoto-gate")
 
@@ -64,70 +61,19 @@ def _pre_edit_roll_deskew(orig_jpg: bytes) -> tuple[bytes, np.ndarray | None, di
     return buf.tobytes(), aligned, meta
 
 
-def _pose_yaw_pitch(bgr: np.ndarray) -> tuple[float, float, float]:
-    _fc, yaw, pitch, roll, *_rest = _analyze_bgr(bgr)
-    return float(yaw), float(pitch), float(roll)
-
-
 def _maybe_pose_face_protect(
     pre_bgr: np.ndarray,
     gemini_bgr: np.ndarray,
     *,
     prefer_pre_cutout: bool = True,
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """If Gemini worsens abs(yaw)+abs(pitch), pick pre-cutout or keep Gemini.
-
-    face_protect paste left bald scalp seams and did not recover yaw/pitch.
-    Short/bald crowns (prefer_pre_cutout) discard Gemini → full pre-cutout.
-    Tall hair (kitsan densify) keeps Gemini so hair fix is not thrown away.
-    """
-    y0, p0, r0 = _pose_yaw_pitch(pre_bgr)
-    y1, p1, r1 = _pose_yaw_pitch(gemini_bgr)
-    pre_yp = abs(y0) + abs(p0)
-    gem_yp = abs(y1) + abs(p1)
-    worsen = gem_yp - pre_yp
-    threshold = float(config.EDIT_POSE_FALLBACK_DEG)
-    meta: dict[str, Any] = {
-        "pre": {
-            "yaw": round(y0, 2),
-            "pitch": round(p0, 2),
-            "roll": round(r0, 2),
-        },
-        "gemini": {
-            "yaw": round(y1, 2),
-            "pitch": round(p1, 2),
-            "roll": round(r1, 2),
-        },
-        "yaw_pitch_worsen": round(worsen, 2),
-        "threshold": threshold,
-        "prefer_pre_cutout": bool(prefer_pre_cutout),
+    """Always keep the Gemini frame. Pose fallback no longer restores pre-cutout."""
+    return gemini_bgr, {
         "applied": False,
         "mode": None,
+        "reason": "keep_gemini",
+        "prefer_pre_cutout": bool(prefer_pre_cutout),
     }
-    if worsen <= threshold:
-        meta["reason"] = "pose_ok"
-        return gemini_bgr, meta
-    if not prefer_pre_cutout:
-        meta["reason"] = "keep_gemini_hair"
-        log.info(
-            "Pose fallback keep_gemini_hair worsen=%.2f thr=%.2f pre_yp=%.2f gem_yp=%.2f",
-            worsen,
-            threshold,
-            pre_yp,
-            gem_yp,
-        )
-        return gemini_bgr, meta
-    meta["applied"] = True
-    meta["mode"] = "use_pre_cutout"
-    meta["reason"] = "gemini_worsened_yaw_pitch"
-    log.info(
-        "Pose fallback use_pre_cutout worsen=%.2f thr=%.2f pre_yp=%.2f gem_yp=%.2f",
-        worsen,
-        threshold,
-        pre_yp,
-        gem_yp,
-    )
-    return pre_bgr.copy(), meta
 
 
 def _pre_edit_replicate_cutout(orig_jpg: bytes) -> tuple[bytes, dict[str, Any]]:
@@ -216,8 +162,6 @@ def run_edit_riverflow(
     orig_jpg = buf.tobytes()
     holey = assess_holey_hair_risk(src_p)
     crown = analyze_baldness(src_p)
-    # Tall crown hair (kitsan) must keep Gemini densify if pose worsens.
-    prefer_pre_cutout = float(crown.gap_ratio) < _POSE_PRE_CUTOUT_GAP_MAX
     orig_jpg, pre_cutout = _pre_edit_replicate_cutout(orig_jpg)
     # Deskew roll before Gemini so it does not invent yaw while "fixing" tilt.
     orig_jpg, pre_bgr, deskew_meta = _pre_edit_roll_deskew(orig_jpg)
@@ -252,18 +196,7 @@ def run_edit_riverflow(
 
     pose_fallback: dict[str, Any] = {"applied": False, "reason": "no_pre_bgr"}
     if pre_bgr is not None:
-        # Match Gemini canvas size so pose compare (and pre return) share HxW.
-        if pre_bgr.shape[:2] != out.shape[:2]:
-            pre_bgr = cv2.resize(
-                pre_bgr,
-                (out.shape[1], out.shape[0]),
-                interpolation=cv2.INTER_AREA,
-            )
-        out, pose_fallback = _maybe_pose_face_protect(
-            pre_bgr,
-            out,
-            prefer_pre_cutout=prefer_pre_cutout,
-        )
+        out, pose_fallback = _maybe_pose_face_protect(pre_bgr, out)
         pose_fallback["crown_gap_ratio"] = round(float(crown.gap_ratio), 3)
 
     bg_mode = config.RIVERFLOW_BG_MODE or "solid"

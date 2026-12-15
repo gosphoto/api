@@ -1,4 +1,4 @@
-"""Detect bangs covering brows/eyes via BiSeNet fringe ∩ face oval."""
+"""Detect bangs and side strands covering the brows, eyes or cheekbones."""
 
 from __future__ import annotations
 
@@ -19,6 +19,56 @@ DEFAULT_BROW_TOUCH_MIN = 0.33
 DEFAULT_BROWS_MISSING_MID_MIN = 0.25
 DEFAULT_BROW_DILATE_PX = 10
 DEFAULT_SKIN_DILATE_PX = 6
+
+# MediaPipe polygons, paired by image side. Stay above the jaw and beard.
+_CHEEK_AND_BROW = {
+    "left": (
+        (127, 234, 93, 132, 205, 98, 133, 33),
+        (70, 63, 105, 66, 107, 55, 65, 52, 53, 46),
+    ),
+    "right": (
+        (356, 454, 323, 361, 425, 327, 362, 263),
+        (300, 293, 334, 296, 336, 285, 295, 282, 283, 276),
+    ),
+}
+
+
+def _hair_fraction(mask: np.ndarray, polygon: np.ndarray) -> float:
+    """Measure hair inside the expected feature, not beside its visible edge."""
+    h, w = mask.shape
+    x, y, width, height = cv2.boundingRect(polygon)
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(w, x + width), min(h, y + height)
+    if x1 <= x0 or y1 <= y0 or cv2.contourArea(polygon) < 8:
+        return 0.0
+    region = np.zeros((y1 - y0, x1 - x0), np.uint8)
+    cv2.fillPoly(region, [polygon], 1, offset=(-x0, -y0))
+    pixels = mask[y0:y1, x0:x1][region != 0]
+    if pixels.size < 8:
+        return 0.0
+    return float(np.mean(pixels == fp.CLASS_HAIR))
+
+
+def _side_strands(mask: np.ndarray, landmarks) -> dict[str, dict[str, Any]]:
+    if landmarks is None or len(landmarks) < 468:
+        return {}
+    h, w = mask.shape
+    points = np.array([(lm.x * w, lm.y * h) for lm in landmarks])
+    if not np.isfinite(points).all():
+        return {}
+    points = np.rint(points).astype(np.int32)
+    sides = {}
+    for side, (cheek_ids, brow_ids) in _CHEEK_AND_BROW.items():
+        cheek = _hair_fraction(mask, points[list(cheek_ids)])
+        brow = _hair_fraction(mask, points[list(brow_ids)])
+        # A light brow-tip touch alone is OK. A strand crossing both features
+        # on the same side is stronger evidence than a cheek-edge touch.
+        hit = cheek >= config.CHEEK_HAIR_MIN or (
+            cheek >= config.SIDE_STRAND_CHEEK_MIN
+            and brow >= config.SIDE_STRAND_BROW_MIN
+        )
+        sides[side] = {"cheek": round(cheek, 4), "brow": round(brow, 4), "hit": hit}
+    return sides
 
 
 def _dilate(binary: np.ndarray, radius: int) -> np.ndarray:
@@ -222,8 +272,7 @@ def bangs_on_brows_score(
     bgr: np.ndarray,
     landmarks=None,
 ) -> dict[str, Any]:
-    """Run BiSeNet + hair∩oval. ``landmarks`` kept for call-site compat (unused)."""
-    del landmarks
+    """Use one BiSeNet mask for bangs and, with MediaPipe, side strands."""
     try:
         artifacts = fp.parse_with_artifacts(bgr)
     except FileNotFoundError as e:
@@ -246,6 +295,9 @@ def bangs_on_brows_score(
         }
 
     scores = hair_oval_intersection(artifacts["mask"])
+    sides = _side_strands(artifacts["mask"], landmarks)
+    scores["side_strands"] = sides
+    scores["hair_on_cheek"] = any(side["hit"] for side in sides.values())
     scores["pix"] = int(scores.get("hair_pix") or 0)
     scores["bisenet_overlay_png"] = artifacts["overlay_png"]
     scores["bisenet_mask_png"] = artifacts["mask_png"]
