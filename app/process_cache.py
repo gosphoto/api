@@ -1,4 +1,4 @@
-"""Same-day dedup cache for /api/process by oriented upload bytes + doc_type."""
+"""Same-day dedup cache for /api/process by oriented upload + doc + clothing."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config
+from .clothing import DEFAULT_CLOTHING, DEFAULT_CLOTHING_COLOR
 from .results import clone_result, is_valid_result_id, result_dir
 
 log = logging.getLogger("gosphoto-gate")
@@ -23,13 +24,32 @@ def _cache_day_dir() -> Path:
     return Path(config.PROCESS_CACHE_DIR) / day
 
 
-def _cache_path(digest: str, doc_type: str) -> Path:
-    safe_doc = doc_type.replace("/", "_").replace("\\", "_")
+def _safe_token(value: str) -> str:
+    return value.replace("/", "_").replace("\\", "_")
+
+
+def _cache_path(
+    digest: str,
+    doc_type: str,
+    clothing: str,
+    clothing_color: str,
+) -> Path:
+    safe_doc = _safe_token(doc_type)
+    safe_c = _safe_token(clothing)
+    safe_color = _safe_token(clothing_color)
     version = config.PROCESS_CACHE_VERSION
-    return _cache_day_dir() / f"{digest}_{safe_doc}_v{version}.json"
+    return (
+        _cache_day_dir()
+        / f"{digest}_{safe_doc}_{safe_c}_{safe_color}_v{version}.json"
+    )
 
 
-def lookup(data: bytes, doc_type: str) -> str | None:
+def lookup(
+    data: bytes,
+    doc_type: str,
+    clothing: str = DEFAULT_CLOTHING,
+    clothing_color: str = DEFAULT_CLOTHING_COLOR,
+) -> str | None:
     """
     If the same oriented upload was processed today, clone the cached result.
 
@@ -38,7 +58,7 @@ def lookup(data: bytes, doc_type: str) -> str | None:
     if not config.PROCESS_CACHE_ENABLED or not config.RESULTS_ENABLED:
         return None
     digest = content_hash(data)
-    path = _cache_path(digest, doc_type)
+    path = _cache_path(digest, doc_type, clothing, clothing_color)
     if not path.is_file():
         return None
     try:
@@ -60,23 +80,32 @@ def lookup(data: bytes, doc_type: str) -> str | None:
     cloned = clone_result(source_id)
     if cloned:
         log.info(
-            "Process cache hit digest=%s doc_type=%s source=%s clone=%s",
+            "Process cache hit digest=%s doc_type=%s clothing=%s color=%s "
+            "source=%s clone=%s",
             digest[:12],
             doc_type,
+            clothing,
+            clothing_color,
             source_id,
             cloned,
         )
     return cloned
 
 
-def put(data: bytes, doc_type: str, result_id: str) -> None:
+def put(
+    data: bytes,
+    doc_type: str,
+    result_id: str,
+    clothing: str = DEFAULT_CLOTHING,
+    clothing_color: str = DEFAULT_CLOTHING_COLOR,
+) -> None:
     """Remember the first successful result for this upload today."""
     if not config.PROCESS_CACHE_ENABLED or not config.RESULTS_ENABLED:
         return
     if not is_valid_result_id(result_id):
         return
     digest = content_hash(data)
-    path = _cache_path(digest, doc_type)
+    path = _cache_path(digest, doc_type, clothing, clothing_color)
     if path.is_file():
         return
     try:
@@ -86,6 +115,8 @@ def put(data: bytes, doc_type: str, result_id: str) -> None:
             "result_id": result_id,
             "content_hash": digest,
             "doc_type": doc_type,
+            "clothing": clothing,
+            "clothing_color": clothing_color,
             "saved_at": ts,
             "cache_version": config.PROCESS_CACHE_VERSION,
         }
@@ -96,9 +127,12 @@ def put(data: bytes, doc_type: str, result_id: str) -> None:
         )
         tmp.replace(path)
         log.info(
-            "Process cache put digest=%s doc_type=%s result_id=%s",
+            "Process cache put digest=%s doc_type=%s clothing=%s color=%s "
+            "result_id=%s",
             digest[:12],
             doc_type,
+            clothing,
+            clothing_color,
             result_id,
         )
     except Exception as e:

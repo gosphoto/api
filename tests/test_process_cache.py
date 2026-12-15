@@ -65,6 +65,18 @@ def test_clone_result_copies_files_and_resets_payment(tmp_path, monkeypatch):
     assert load_file(cloned_id, "print.jpg") == prn
 
 
+def test_process_cache_misses_when_clothing_differs(tmp_path, monkeypatch):
+    _enable_cache(tmp_path, monkeypatch, version="1")
+    data = b"oriented-upload-bytes"
+    dig = _jpeg()
+    prn = _jpeg((1, 2, 3))
+    source_id = save_result(dig, prn, meta={"doc_type": "passport_rf"})
+    put(data, "passport_rf", source_id, clothing="business_suit", clothing_color="navy")
+    assert lookup(data, "passport_rf", "business_suit", "navy") is not None
+    assert lookup(data, "passport_rf", "original", "navy") is None
+    assert lookup(data, "passport_rf", "business_suit", "black") is None
+
+
 def test_process_cache_put_and_lookup(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "RESULTS_DIR", tmp_path)
     monkeypatch.setattr(config, "RESULTS_ENABLED", True)
@@ -154,7 +166,10 @@ def test_cache_filename_uses_full_digest_not_truncated(tmp_path, monkeypatch):
     digest = content_hash(data)
     cache_files = list((tmp_path / "cache").rglob("*.json"))
     assert len(cache_files) == 1
-    assert cache_files[0].name == f"{digest}_passport_rf_v1.json"
+    assert (
+        cache_files[0].name
+        == f"{digest}_passport_rf_business_suit_navy_v1.json"
+    )
 
 
 def test_same_bytes_same_doc_is_cache_hit(tmp_path, monkeypatch):

@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 
 from . import config
+from .clothing import clothing_prompt_fragment, normalize_clothing
 
 log = logging.getLogger("gosphoto-gate")
 
@@ -50,37 +51,15 @@ RESUME_SUIT_PROMPT = (
     "No watermarks, text, logos, or frames. Photorealistic, high quality."
 )
 
-# Main process edit = resume look, but pure white document background (no skin retouch).
+# Base passport edit prompt (clothing injected via build_gosuslugi_edit_prompt).
 GOSUSLUGI_EDIT_PROMPT = (
     "Professional resume / LinkedIn headshot from this selfie. "
-    "CLOTHING: if the person wears religious clothing or a religious head covering "
-    "(hijab, khimar, tichel, turban, kippah, nun's veil, abaya, modest religious "
-    "dress) and the full face oval is clearly visible: KEEP that clothing type "
-    "and covering — do NOT replace with a business suit, blazer, shirt, or tie. "
-    "Face oval must stay fully open (no niqab/burqa covering the face). "
-    "If the hijab / religious covering / religious clothing is light / white / "
-    "off-white / pale-grey and would vanish on a white backdrop: recolor it to "
-    "a dark solid (navy, charcoal, or dark blue) — keep the same hijab/abaya "
-    "shape and drape, only the color changes. Never leave a white hijab on "
-    "#FFFFFF. "
-    "If there is no religious clothing or covering, dress an adult in a stylish "
-    "modern business suit "
-    "(well-fitted navy blazer and a solid black dress shirt, классическая черная "
-    "рубашка: opaque black #1A1A1A on the body and on both collar wings, "
-    "same black, classic pointed collar, subtle tie optional if it fits the look). "
-    "The blazer must not cover the shirt collar: both black collar wings stay "
-    "visible, lapels do not close over them. "
-    "Never a white, pale, blue, gray, or red shirt, and never a white collar. "
-    "If the person is a child, or wears a light / white / off-white / pale-grey "
-    "t-shirt, tank top, or undershirt that would vanish on a white backdrop: "
-    "do NOT keep pale clothes. Children: never a business suit, never pale "
-    "clothes on #FFFFFF. If the child already wears a pink tank, tee, top, or "
-    "dress: replace it with a proper decent solid pink child's tank top "
-    "(розовая приличная майка) — simple, modest, opaque, no ruffles; not navy, "
-    "not a suit, not a pale/white pink that vanishes on #FFFFFF. Other children: "
-    "replace with a dark solid child's t-shirt (navy, charcoal, or dark blue). "
-    "Adults in a light tank/tee (and not in religious clothing): still the "
-    "business suit. "
+    "HEADWEAR: if the person wears a religious head covering "
+    "(hijab, khimar, tichel, turban, kippah, nun's veil) and the full face oval "
+    "is clearly visible: KEEP that covering — face oval must stay fully open "
+    "(no niqab/burqa covering the face). "
+    "No secular headwear, hats, caps, headbands, decorative scarves, or "
+    "service/military uniforms. "
     "Lighting (HARD): on every photo, always even out face illumination to a flat "
     "passport-style front fill, whatever the input light was. Left cheek, right "
     "cheek, forehead, both eye sockets, nose, and jaw must finish at the same "
@@ -136,10 +115,6 @@ GOSUSLUGI_EDIT_PROMPT = (
     "all lens glare, reflections, hotspots and flash bounce; eyes must be fully "
     "visible through clear lenses; frames must not cover or hide the eyes; "
     "no sunglasses, no tinted lenses; do not invent glasses if the input has none. "
-    "No secular headwear, hats, caps, headbands, decorative scarves, or "
-    "service/military uniforms. Religious head covering and religious clothing "
-    "must be kept when the full face oval is clearly visible "
-    "(e.g. hijab with open face) — never strip them for a suit. "
     "Subject alone in frame: no other people, no toys, no pacifiers, no foreign "
     "objects in hands or near the face (same rules for children as for adults). "
     "Framing: upper body / shoulders visible, face centered; "
@@ -169,11 +144,17 @@ GOSUSLUGI_EDIT_PROMPT = (
     "unrelated new hairstyle. "
     "Final check, every face: both eyebrows and both cheekbones are bare, no hair "
     "lying on the brows or on the cheeks. "
-    "Final check, every adult suit: the dress shirt and both collar wings are the "
-    "same solid black #1A1A1A, visible outside the blazer, not covered by the "
-    "lapels, not white and not pale. "
     "No watermarks, text, logos, or frames. Photorealistic, high quality."
 )
+
+
+def build_gosuslugi_edit_prompt(
+    clothing: str | None = None,
+    clothing_color: str | None = None,
+) -> str:
+    """Base Gosuslugi prompt + Clothing: fragment from the user's choice."""
+    c, color = normalize_clothing(clothing, clothing_color)
+    return GOSUSLUGI_EDIT_PROMPT + "\n\n" + clothing_prompt_fragment(c, color)
 
 POST_CROP_CLEANUP_PROMPT = (
     "EDIT ONLY BACKGROUND PIXELS. "
@@ -212,17 +193,12 @@ GOSUSLUGI_SCORING_PROMPT = (
     "leave bangs unchanged; "
     "HARD no-smile: closed lips in a straight line, corners level (not raised), "
     "no soft/polite/resting smile or teeth; gaze at camera; "
-    "adults: stylish modern business suit UNLESS religious clothing/covering "
-    "(keep hijab/abaya — no suit; if white/pale hijab recolor navy/charcoal); "
-    "solid black dress shirt #1A1A1A (черная рубашка), collar the same black and "
-    "visible, blazer does not cover the collar, never white or pale; "
-    "children: never a suit; if input already has a pink tank/tee/top → decent "
-    "pink tank (розовая приличная майка); else dark navy/charcoal t-shirt — "
-    "no pale/white tank or tee on white bg; "
+    "clothing must match the Clothing: instructions in the edit prompt; "
+    "keep religious head covering when the face oval is open; "
     "HARD frontal head pose: zero yaw/pitch/roll, both ears equally visible, "
     "nose on midline, level shoulders — no micro-turn; if glasses present — zero lens glare, eyes fully "
-    "visible under frames; no hats/uniforms (keep religious cover + clothing "
-    "if face oval open); "
+    "visible under frames; no secular hats/uniforms "
+    "(keep religious cover if face oval open); "
     "alone in frame, no toys/objects; keep pores/texture — no blemish "
     "retouch, plastic skin, or heavy beauty filter."
 )
@@ -237,7 +213,7 @@ GOSUSLUGI_SCORING_RUBRIC: list[dict[str, Any]] = [
     {
         "key": "identity",
         "label": "Identity fidelity",
-        "description": "Same face, age, skin tone/exposure and texture, hair color/density as the input; no invented freckles/moles, no beautify; business suit OK unless religious clothing (keep it).",
+        "description": "Same face, age, skin tone/exposure and texture, hair color/density as the input; no invented freckles/moles, no beautify; clothing matches the requested Clothing instructions.",
         "weight": 0.45,
     },
     {
@@ -511,15 +487,20 @@ def edit_selfie_riverflow(
     model: str | None = None,
     prompt: str | None = None,
     reasoning: str | None = None,
+    use_gosuslugi_scoring: bool | None = None,
 ) -> bytes:
     """Gosuslugi white-bg via OpenRouter /images.
 
     Riverflow models get native background_mode + scoring; other models
     (e.g. google/gemini-2.5-flash-image) use a plain edit payload.
+    Passport pipeline passes use_gosuslugi_scoring=True so clothing-augmented
+    prompts still get the scoring rubric (not only the bare base constant).
     """
     use_model = model or config.RIVERFLOW_MODEL
     use_prompt = prompt or GOSUSLUGI_EDIT_PROMPT
-    if _is_riverflow_model(use_model) and use_prompt == GOSUSLUGI_EDIT_PROMPT:
+    if use_gosuslugi_scoring is None:
+        use_gosuslugi_scoring = use_prompt == GOSUSLUGI_EDIT_PROMPT
+    if _is_riverflow_model(use_model) and use_gosuslugi_scoring:
         payload = build_riverflow_images_payload(
             image_bytes,
             mime,

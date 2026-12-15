@@ -24,7 +24,13 @@ from .face_protect import (
 from .gate import _decode_image, _resize_max_side
 from .edit_router import choose_edit_model
 from .holey_hair import assess_holey_hair_risk
-from .openrouter import edit_selfie, edit_selfie_resume, edit_selfie_riverflow
+from .clothing import normalize_clothing
+from .openrouter import (
+    build_gosuslugi_edit_prompt,
+    edit_selfie,
+    edit_selfie_resume,
+    edit_selfie_riverflow,
+)
 from .replicate_bg import ReplicateBgError, remove_background
 
 log = logging.getLogger("gosphoto-gate")
@@ -148,8 +154,12 @@ def run_edit_riverflow(
     *,
     model: str | None = None,
     reasoning: str | None = None,
+    clothing: str | None = None,
+    clothing_color: str | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """White-bg edit. `model` overrides the router so one request cannot switch another."""
+    clothing_key, color_key = normalize_clothing(clothing, clothing_color)
+    edit_prompt = build_gosuslugi_edit_prompt(clothing_key, color_key)
     src = _decode_image(data)
     if src is None:
         raise RuntimeError("decode_error")
@@ -186,7 +196,9 @@ def run_edit_riverflow(
         orig_jpg,
         mime="image/jpeg",
         model=use_model,
+        prompt=edit_prompt,
         reasoning=reasoning,
+        use_gosuslugi_scoring=True,
     )
     decoded = _decode_any(raw)
     if decoded is None:
@@ -225,6 +237,8 @@ def run_edit_riverflow(
         "face_protected": bool(pose_fallback.get("applied")),
         "passes": 1,
         "prompt": "gosuslugi_riverflow",
+        "clothing": clothing_key,
+        "clothing_color": color_key,
         "src_size": [int(src_p.shape[1]), int(src_p.shape[0])],
         "kept_model_aspect": True,
         "width": int(out.shape[1]),
@@ -235,13 +249,20 @@ def run_edit_riverflow(
     return out, meta_out
 
 
-def run_preview_edit(image_bytes: bytes) -> tuple[np.ndarray, dict[str, Any]]:
+def run_preview_edit(
+    image_bytes: bytes,
+    *,
+    clothing: str | None = None,
+    clothing_color: str | None = None,
+) -> tuple[np.ndarray, dict[str, Any]]:
     """Screen preview on Gemini 2.5 Flash Image. The paid frame stays on Pro."""
     out, meta = run_edit_riverflow(
         image_bytes,
         mime="image/jpeg",
         model=config.RIVERFLOW_MODEL,
         reasoning=None,
+        clothing=clothing,
+        clothing_color=clothing_color,
     )
     meta["preview"] = True
     return out, meta
@@ -405,6 +426,8 @@ def run_edit_stage(
     *,
     model: str | None = None,
     allow_fallback: bool = True,
+    clothing: str | None = None,
+    clothing_color: str | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """
     Stage 1 entry: bytes → edited BGR (white bg, not cropped).
@@ -413,7 +436,13 @@ def run_edit_stage(
     photo must not be saved as the paid frame.
     """
     if model:
-        edited, rf_meta = run_edit_riverflow(data, mime=mime, model=model)
+        edited, rf_meta = run_edit_riverflow(
+            data,
+            mime=mime,
+            model=model,
+            clothing=clothing,
+            clothing_color=clothing_color,
+        )
         meta: dict[str, Any] = {"stage": "edit"}
         meta.update(rf_meta)
         return edited, meta
@@ -432,7 +461,12 @@ def run_edit_stage(
 
     if use_riverflow:
         try:
-            edited, rf_meta = run_edit_riverflow(data, mime=mime)
+            edited, rf_meta = run_edit_riverflow(
+                data,
+                mime=mime,
+                clothing=clothing,
+                clothing_color=clothing_color,
+            )
             meta.update(rf_meta)
             return edited, meta
         except Exception as e:
