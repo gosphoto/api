@@ -35,10 +35,21 @@ def test_preview_edit_uses_gemini(monkeypatch):
 
     seen = {}
 
-    def fake(image_bytes, mime="image/jpeg", *, model=None, prompt=None, reasoning=None):
+    def fake(
+        image_bytes,
+        mime="image/jpeg",
+        *,
+        model=None,
+        prompt=None,
+        reasoning=None,
+        use_gosuslugi_scoring=None,
+        **_kwargs,
+    ):
         seen["model"] = model
         seen["reasoning"] = reasoning
+        seen["prompt"] = prompt
         seen["bytes"] = image_bytes
+        seen["use_gosuslugi_scoring"] = use_gosuslugi_scoring
         return _jpeg(size=(64, 80))
 
     monkeypatch.setattr(edit_mod, "edit_selfie_riverflow", fake)
@@ -48,6 +59,8 @@ def test_preview_edit_uses_gemini(monkeypatch):
     assert seen["model"] == config.RIVERFLOW_MODEL
     assert seen["model"] == "google/gemini-2.5-flash-image"
     assert seen["reasoning"] is None
+    assert seen["use_gosuslugi_scoring"] is True
+    assert isinstance(seen["prompt"], str) and "Clothing:" in seen["prompt"]
     assert meta["preview"] is True
     assert "riverflow" not in seen["model"]
 
