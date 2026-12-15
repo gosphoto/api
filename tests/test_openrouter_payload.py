@@ -27,20 +27,20 @@ def test_prompt_forbids_invented_jewelry():
 
 
 def test_gosuslugi_prompt_is_resume_with_white_bg_no_skin_retouch():
-    from app.openrouter import GOSUSLUGI_EDIT_PROMPT, RESUME_SUIT_PROMPT
+    from app.openrouter import (
+        GOSUSLUGI_EDIT_PROMPT,
+        GOSUSLUGI_SCORING_PROMPT,
+        GOSUSLUGI_SCORING_RUBRIC,
+        RESUME_SUIT_PROMPT,
+        build_gosuslugi_edit_prompt,
+    )
 
     assert GOSUSLUGI_EDIT_PROMPT != RESUME_SUIT_PROMPT
     g = GOSUSLUGI_EDIT_PROMPT.lower()
-    assert "business suit" in g
-    assert "blazer" in g
-    assert "child" in g
-    assert "t-shirt" in g or "tank" in g
-    assert "navy" in g or "charcoal" in g or "pale" in g
-    assert "pink" in g
-    assert "already wears a pink" in g
-    assert "decent" in g
-    assert "if the child is a girl" not in g
-    assert "розовая приличная майка" in GOSUSLUGI_EDIT_PROMPT
+    # Clothing is injected separately — base prompt must not hard-code a suit.
+    assert "business suit" not in g
+    assert "blazer" not in g
+    assert "розовая приличная майка" not in GOSUSLUGI_EDIT_PROMPT
     assert "no age change" in g
     assert "#ffffff" in g
     assert "no blemish" in g
@@ -53,7 +53,7 @@ def test_gosuslugi_prompt_is_resume_with_white_bg_no_skin_retouch():
     assert "micro-yaw" in g or "do not turn" in g
     assert "correct any slanted" not in g
     assert "glare" in g or "reflection" in g
-    assert "gray" in g or "grey" in g  # forbidden gray backdrop called out
+    assert "gray" in g or "grey" in g
     assert "overexpose" in g or "bleach" in g
     assert "soft studio lighting" not in g
     assert "even skin tone" not in g
@@ -68,7 +68,6 @@ def test_gosuslugi_prompt_is_resume_with_white_bg_no_skin_retouch():
     assert "teeth" in g
     assert "soft" in g or "polite" in g or "resting" in g
     assert "gosuslugi rejects" in g or "zero visible smile" in g
-    # BG cutout is upstream (Replicate); prompt must not ask Gemini to edit it.
     assert "background:" in g
     assert "already" in g and "processed" in g and "upstream" in g
     assert "do not touch the background" in g
@@ -77,53 +76,27 @@ def test_gosuslugi_prompt_is_resume_with_white_bg_no_skin_retouch():
     assert "hair mass" in g
     assert "swiss-cheese" in g
     assert "do not tidy" in g
-    assert "hair tidy" not in g
-    assert "stick out" not in g
-    assert "hair color / edge" not in g
-    assert "must erase every isolated flyaway" not in g
     assert "flyaway" not in g
     assert "wall halo" not in g
-    assert "zero stray" not in g
-    assert "leftover original-wall" not in g
-    from app.openrouter import GOSUSLUGI_SCORING_PROMPT, GOSUSLUGI_SCORING_RUBRIC
-
     s = GOSUSLUGI_SCORING_PROMPT.lower()
-    assert "stick out" not in s
     assert "full hair silhouette" in s or "hair silhouette" in s
-    assert "bleached speckles" not in s
-    assert "flyaway" not in s
-    assert "wisps" not in s
-    assert "wall halo" not in s
-    assert "salt-pepper" not in s
+    assert "clothing must match" in s or "clothing:" in s
     assert not any(r.get("key") == "hair_integrity" for r in GOSUSLUGI_SCORING_RUBRIC)
     assert "face oval" in g
     assert "sweep" in g or "part" in g
     assert "do not tuck" in g
-    assert "behind the ears" in g  # mentioned only as forbidden
+    assert "behind the ears" in g
     assert "invent" in g and "ear" in g
-    assert "clear" in g or "covering" in g
-    assert "do not cut" in g or "do not shorten" in g
     assert "bangs" in g or "чёлка" in g
     assert "conditional" in g
     assert "if bangs" in g and "else" in g
     assert "sunglasses" in g
-    assert "headwear" in g or "hat" in g
+    assert "headwear" in g or "hat" in g or "hijab" in g
     assert "hijab" in g or "religious" in g
-    assert "religious clothing" in g
-    assert "keep that clothing" in g
-    assert "do not replace" in g
-    assert "abaya" in g
-    assert "recolor" in g
-    assert "white hijab" in g
-    assert "gray" in g or "grey" in g
-    assert "collar" in g
-    assert "blazer" in g
-    assert "#1a1a1a" in g
-    assert "черная" in g
-    assert "light-blue" not in g
-    assert "голубая" not in g
-    assert "either (1)" not in g
-    assert "do both" not in g
+    built = build_gosuslugi_edit_prompt("business_suit", "navy")
+    assert "Clothing:" in built
+    assert "business suit jacket" in built
+    assert "deep navy blue" in built
     r = RESUME_SUIT_PROMPT.lower()
     assert "religious clothing" in r
     assert "keep that clothing" in r

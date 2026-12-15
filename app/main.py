@@ -33,6 +33,11 @@ from .brightness import (
     parse_saturation,
 )
 from .crop import encode_jpeg, run_crop_stage
+from .clothing import (
+    DEFAULT_CLOTHING,
+    DEFAULT_CLOTHING_COLOR,
+    normalize_clothing,
+)
 from .edit import run_edit_stage, run_preview_edit, run_resume_suit_edit
 from . import face_parse as face_parse_mod
 from .gate import _decode_image, _resize_max_side, prepare_upload, warmup, validate_image
@@ -780,6 +785,8 @@ def _build_process_done_payload(
         "doc_type": meta.get("doc_type") or config.DEFAULT_DOC_TYPE,
         "doc_label": meta.get("doc_label")
         or config.DOC_PRESETS[config.DEFAULT_DOC_TYPE]["label"],
+        "clothing": meta.get("clothing") or DEFAULT_CLOTHING,
+        "clothing_color": meta.get("clothing_color") or DEFAULT_CLOTHING_COLOR,
         "width": meta.get("width") or config.PASSPORT_WIDTH,
         "height": meta.get("height") or config.PASSPORT_HEIGHT,
         "dpi": meta.get("dpi") or config.PASSPORT_DPI,
@@ -823,6 +830,8 @@ def _run_preview_stages(
     *,
     mime: str,
     preset: dict | None = None,
+    clothing: str = DEFAULT_CLOTHING,
+    clothing_color: str = DEFAULT_CLOTHING_COLOR,
 ) -> dict:
     """Cheap preview only. Does not build the paid 600 dpi JPEG."""
     preset = preset or config.resolve_doc_preset(None)
@@ -835,8 +844,13 @@ def _run_preview_stages(
         readiness = assess_readiness(decoded)
         readiness_meta = readiness.as_dict()
 
+    def _edit_once():
+        return run_preview_edit(
+            data, clothing=clothing, clothing_color=clothing_color
+        )
+
     try:
-        edited, edit_meta = run_preview_edit(data)
+        edited, edit_meta = _edit_once()
     except OpenRouterError as e:
         log.exception("Preview edit provider error")
         return {
@@ -852,7 +866,7 @@ def _run_preview_stages(
 
     try:
         edited, edit_meta = _ensure_edit_lighting(
-            edited, edit_meta, lambda: run_preview_edit(data)
+            edited, edit_meta, _edit_once
         )
     except _LightingReject as e:
         return _edit_lighting_error(data, e)
@@ -918,9 +932,20 @@ def _run_process_pipeline(
     filename: str | None,
     mime: str,
     doc_type: str | None = None,
+    clothing: str | None = None,
+    clothing_color: str | None = None,
 ) -> dict:
     """Sync gate → optional parallel passport+resume → save. Returns ok/error dict."""
     preset = config.resolve_doc_preset(doc_type)
+    try:
+        clothing_key, color_key = normalize_clothing(clothing, clothing_color)
+    except ValueError:
+        return {
+            "ok": False,
+            "stage": "input",
+            "reason": "invalid_clothing",
+            "message": "Выберите вариант и цвет одежды.",
+        }
     data, gate = prepare_upload(data)
     if not gate.ok:
         save_rejected(
@@ -940,7 +965,9 @@ def _run_process_pipeline(
             "metrics": gate.metrics,
         }
 
-    cached_id = process_cache_lookup(data, preset["doc_type"])
+    cached_id = process_cache_lookup(
+        data, preset["doc_type"], clothing_key, color_key
+    )
     if cached_id:
         cached_meta = load_meta(cached_id)
         if cached_meta:
@@ -952,11 +979,13 @@ def _run_process_pipeline(
 
     torso = torso_mod.assess_torso(data)
     log.info(
-        "Torso check ok=%s reason=%s upsell=%s doc_type=%s",
+        "Torso check ok=%s reason=%s upsell=%s doc_type=%s clothing=%s color=%s",
         torso.ok,
         torso.reason,
         config.RESUME_UPSELL_ENABLED,
         preset["doc_type"],
+        clothing_key,
+        color_key,
     )
     run_suit = bool(config.RESUME_UPSELL_ENABLED and torso.ok)
 
@@ -964,11 +993,15 @@ def _run_process_pipeline(
     resume_meta: dict | None = None
     resume_error: str | None = None
 
+    preview_kwargs = dict(
+        mime=mime,
+        preset=preset,
+        clothing=clothing_key,
+        clothing_color=color_key,
+    )
     if run_suit:
         with ThreadPoolExecutor(max_workers=2) as pool:
-            fut_pass = pool.submit(
-                _run_preview_stages, data, mime=mime, preset=preset
-            )
+            fut_pass = pool.submit(_run_preview_stages, data, **preview_kwargs)
             fut_suit = pool.submit(run_resume_suit_edit, data, mime)
             passport = fut_pass.result()
             try:
@@ -979,7 +1012,7 @@ def _run_process_pipeline(
                 resume_jpeg = None
                 resume_meta = None
     else:
-        passport = _run_preview_stages(data, mime=mime, preset=preset)
+        passport = _run_preview_stages(data, **preview_kwargs)
 
     if not passport.get("ok"):
         return passport
@@ -1001,6 +1034,8 @@ def _run_process_pipeline(
     pair_meta = {
         "doc_type": preset["doc_type"],
         "doc_label": preset["label"],
+        "clothing": clothing_key,
+        "clothing_color": color_key,
         "gate": gate.metrics,
         "torso": {"ok": torso.ok, "reason": torso.reason, **torso.metrics},
         "torso_ok": torso.ok,
@@ -1098,7 +1133,9 @@ def _run_process_pipeline(
         digital_base_jpeg=passport.get("digital_base_jpeg") or None,
     )
     if result_id:
-        process_cache_put(data, preset["doc_type"], result_id)
+        process_cache_put(
+            data, preset["doc_type"], result_id, clothing_key, color_key
+        )
     doc_metrics_mod.record_doc_type(
         doc_type=preset["doc_type"],
         result_id=result_id,
@@ -1118,6 +1155,8 @@ async def process(
     file: UploadFile = File(...),
     format: str = "json",
     doc_type: str | None = Form(None),
+    clothing: str = Form(DEFAULT_CLOTHING),
+    clothing_color: str = Form(DEFAULT_CLOTHING_COLOR),
 ):
     """RF passport / zagran: gate → edit → 35×45 crop at doc preset DPI."""
     data = await _read_upload(file)
@@ -1128,6 +1167,8 @@ async def process(
         filename=file.filename,
         mime=mime,
         doc_type=doc_type,
+        clothing=clothing,
+        clothing_color=clothing_color,
     )
     if not payload.get("ok"):
         if payload.get("stage") == "gate":
@@ -1161,6 +1202,8 @@ async def process(
 async def process_stream(
     file: UploadFile = File(...),
     doc_type: str | None = Form(None),
+    clothing: str = Form(DEFAULT_CLOTHING),
+    clothing_color: str = Form(DEFAULT_CLOTHING_COLOR),
 ):
     """Same pipeline as /api/process, but SSE progress every ~4s until done/error."""
     data = await _read_upload(file)
@@ -1174,6 +1217,8 @@ async def process_stream(
             filename=filename,
             mime=mime,
             doc_type=doc_type,
+            clothing=clothing,
+            clothing_color=clothing_color,
         )
 
     async def events():
