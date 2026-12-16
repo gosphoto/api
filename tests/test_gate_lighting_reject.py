@@ -1,7 +1,7 @@
-"""Gate branches for OFIQ uneven-lighting: reject / soft warn / pass / no-signal.
+"""Gate branches for OFIQ + vertical uneven-lighting.
 
-Runs validate_image on a known-good color fixture with the OFIQ measure
-mocked to controlled scalars (models for OFIQ are not needed in CI).
+Runs validate_image on a known-good color fixture with OFIQ / vertical
+mocked (models not needed in CI).
 """
 
 from __future__ import annotations
@@ -23,8 +23,8 @@ FIXTURE = (
 )
 
 REJECT_MESSAGE = (
-    "Свет падает на лицо сбоку — Госуслуги такое не примут. "
-    "Встаньте лицом к окну или источнику света и переснимите."
+    "Свет падает на лицо сбоку, сверху или снизу — Госуслуги такое "
+    "не примут. Встаньте лицом к окну или источнику света и переснимите."
 )
 
 
@@ -32,6 +32,8 @@ REJECT_MESSAGE = (
 def _thresholds(monkeypatch):
     monkeypatch.setattr(config, "GATE_ILLUM_SCALAR_REJECT", 45.0)
     monkeypatch.setattr(config, "GATE_ILLUM_SCALAR_WARN", 65.0)
+    monkeypatch.setattr(config, "GATE_VERT_ILLUM_REJECT", 15.0)
+    monkeypatch.setattr(config, "GATE_VERT_ILLUM_WARN", 10.0)
     # Keep face-blur gate out of the way for lighting assertions.
     monkeypatch.setattr(config, "GATE_FACE_BLUR_REJECT", 1.0)
     monkeypatch.setattr(config, "GATE_FACE_BLUR_WARN", 1.0)
@@ -45,6 +47,22 @@ def _mock_scalar(monkeypatch, value):
     )
 
 
+def _mock_vertical(monkeypatch, delta_pct):
+    from app import vertical_illum
+
+    monkeypatch.setattr(
+        vertical_illum,
+        "vertical_illumination_delta",
+        lambda bgr, landmarks: None
+        if delta_pct is None
+        else {
+            "delta_pct": float(delta_pct),
+            "upper_L": 160.0,
+            "lower_L": 160.0 * (1 - float(delta_pct) / 200.0),
+        },
+    )
+
+
 def _gate():
     assert FIXTURE.is_file(), f"missing fixture {FIXTURE}"
     return validate_image(FIXTURE.read_bytes())
@@ -52,6 +70,7 @@ def _gate():
 
 def test_extreme_side_light_is_rejected(monkeypatch):
     _mock_scalar(monkeypatch, 33.0)
+    _mock_vertical(monkeypatch, 3.0)
     gate = _gate()
     assert gate.ok is False
     assert gate.reason == "uneven_lighting"
@@ -61,6 +80,7 @@ def test_extreme_side_light_is_rejected(monkeypatch):
 
 def test_borderline_light_warns_but_passes(monkeypatch):
     _mock_scalar(monkeypatch, 55.0)
+    _mock_vertical(monkeypatch, 3.0)
     gate = _gate()
     assert gate.ok is True
     assert "uneven_lighting" in (gate.warnings or [])
@@ -70,6 +90,7 @@ def test_borderline_light_warns_but_passes(monkeypatch):
 
 def test_even_light_passes_clean(monkeypatch):
     _mock_scalar(monkeypatch, 90.0)
+    _mock_vertical(monkeypatch, 3.0)
     gate = _gate()
     assert gate.ok is True
     assert "uneven_lighting" not in (gate.warnings or [])
@@ -78,6 +99,27 @@ def test_even_light_passes_clean(monkeypatch):
 
 def test_no_signal_passes_without_metric(monkeypatch):
     _mock_scalar(monkeypatch, None)
+    _mock_vertical(monkeypatch, None)
     gate = _gate()
     assert gate.ok is True
     assert "ofiq_illumination" not in gate.metrics
+    assert "vertical_illumination" not in gate.metrics
+
+
+def test_extreme_vertical_light_is_rejected(monkeypatch):
+    _mock_scalar(monkeypatch, 90.0)
+    _mock_vertical(monkeypatch, 18.9)
+    gate = _gate()
+    assert gate.ok is False
+    assert gate.reason == "uneven_lighting"
+    assert gate.message == REJECT_MESSAGE
+    assert gate.metrics["vertical_illumination"]["delta_pct"] == 18.9
+
+
+def test_borderline_vertical_warns_but_passes(monkeypatch):
+    _mock_scalar(monkeypatch, 90.0)
+    _mock_vertical(monkeypatch, 12.0)
+    gate = _gate()
+    assert gate.ok is True
+    assert "uneven_lighting" in (gate.warnings or [])
+    assert gate.metrics["vertical_illumination"]["delta_pct"] == 12.0

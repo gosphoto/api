@@ -1,4 +1,4 @@
-"""Replay the prod lighting scope through OFIQ and check calibrated verdicts.
+"""Replay the prod lighting scope through OFIQ + vertical and check verdicts.
 
 Scope lives OUTSIDE git (client photos): /var/lib/gosphoto/test-scopes/lighting
 on the prod VPS, or any local copy via GOSPHOTO_LIGHTING_SCOPE. Skips in CI,
@@ -16,6 +16,8 @@ import pytest
 
 from app import config
 from app import ofiq_quality
+from app import vertical_illum
+from app.gate import _analyze_bgr
 
 SCOPE = Path(
     os.getenv("GOSPHOTO_LIGHTING_SCOPE", "/var/lib/gosphoto/test-scopes/lighting")
@@ -29,12 +31,20 @@ pytestmark = pytest.mark.skipif(
 
 
 def _load_labels() -> list[dict]:
-    # parametrize runs at collection time: without the scope (CI) return []
-    # instead of raising; pytestmark skips the (empty) test.
     if not LABELS.is_file():
         return []
     data = json.loads(LABELS.read_text(encoding="utf-8"))
     return data["photos"]
+
+
+def _vertical_delta(bgr) -> float | None:
+    *_rest, landmarks = _analyze_bgr(bgr)
+    if landmarks is None:
+        return None
+    vert = vertical_illum.vertical_illumination_delta(bgr, landmarks)
+    if vert is None:
+        return None
+    return float(vert["delta_pct"])
 
 
 @pytest.mark.parametrize("entry", _load_labels(), ids=lambda e: e["file"])
@@ -43,11 +53,45 @@ def test_scope_photo_matches_expected_verdict(entry: dict):
     assert path.is_file(), f"missing scope photo {path}"
     bgr = cv2.imread(str(path))
     assert bgr is not None, f"cannot decode {path}"
+
+    reason = entry.get("reason") or "ofiq_lr"
+    expected_gate = entry["expected_gate"]
+    expected_edit = entry["expected_edit"]
+
+    if reason == "vertical":
+        delta = _vertical_delta(bgr)
+        assert delta is not None, f"no vertical signal for {entry['file']}"
+        if "up_lo" in entry:
+            assert abs(delta - float(entry["up_lo"])) <= 3.0, (
+                f"{entry['file']}: up_lo {delta} drifted from anchor "
+                f"{entry['up_lo']}"
+            )
+        if expected_gate == "reject":
+            assert delta >= config.GATE_VERT_ILLUM_REJECT, (
+                f"{entry['file']}: up_lo {delta} should be rejected "
+                f"(>= {config.GATE_VERT_ILLUM_REJECT})"
+            )
+        elif expected_gate == "pass":
+            assert delta < config.GATE_VERT_ILLUM_WARN, (
+                f"{entry['file']}: up_lo {delta} should pass warning-free "
+                f"(< {config.GATE_VERT_ILLUM_WARN})"
+            )
+        if expected_edit == "fail":
+            assert delta >= config.EDIT_VERT_ILLUM_MAX, (
+                f"{entry['file']}: up_lo {delta} should fail post-edit "
+                f"(>= {config.EDIT_VERT_ILLUM_MAX})"
+            )
+        elif expected_edit == "pass":
+            assert delta < config.EDIT_VERT_ILLUM_MAX, (
+                f"{entry['file']}: up_lo {delta} should pass post-edit "
+                f"(< {config.EDIT_VERT_ILLUM_MAX})"
+            )
+        return
+
     illum = ofiq_quality.illumination_scalar(bgr)
     assert illum is not None, f"no OFIQ signal for {entry['file']}"
     scalar = illum["scalar"]
 
-    expected_gate = entry["expected_gate"]
     if expected_gate == "reject":
         assert scalar < config.GATE_ILLUM_SCALAR_REJECT, (
             f"{entry['file']}: scalar {scalar} should be rejected "
@@ -59,7 +103,6 @@ def test_scope_photo_matches_expected_verdict(entry: dict):
             f"(>= {config.GATE_ILLUM_SCALAR_WARN})"
         )
 
-    expected_edit = entry["expected_edit"]
     if expected_edit == "fail":
         assert scalar < config.EDIT_ILLUM_SCALAR_MIN, (
             f"{entry['file']}: scalar {scalar} should fail post-edit "
@@ -71,7 +114,6 @@ def test_scope_photo_matches_expected_verdict(entry: dict):
             f"(>= {config.EDIT_ILLUM_SCALAR_MIN})"
         )
 
-    # The recorded calibration anchor must stay reproducible.
     if "scalar" in entry:
         assert abs(scalar - entry["scalar"]) <= 2.0, (
             f"{entry['file']}: scalar {scalar} drifted from anchor "

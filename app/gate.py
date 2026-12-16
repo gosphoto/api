@@ -17,9 +17,11 @@ from mediapipe.tasks.python import vision
 from . import bangs as bangs_mod
 from . import config
 from . import ofiq_quality
+from . import vertical_illum
 from .gate_warnings import (
     soft_warning_for_face_blur,
     soft_warning_for_illumination,
+    soft_warning_for_vertical_illumination,
     soft_warnings_for_face_height,
 )
 
@@ -57,8 +59,8 @@ _MESSAGES = {
     "blur": "Фото размыто — переснимите при хорошем свете",
     "grayscale": "Черно белое фото не допускается",
     "uneven_lighting": (
-        "Свет падает на лицо сбоку — Госуслуги такое не примут. "
-        "Встаньте лицом к окну или источнику света и переснимите."
+        "Свет падает на лицо сбоку, сверху или снизу — Госуслуги такое "
+        "не примут. Встаньте лицом к окну или источнику света и переснимите."
     ),
     "bangs_on_brows": (
         "На фото чёлка закрывает брови или глаза — такое фото не примут "
@@ -568,6 +570,28 @@ def validate_image(data: bytes) -> GateResult:
                 bisenet_mask_png=bisenet_mask,
             )
 
+    # Upper↔lower face L* — catches monitor/under-chin fill OFIQ L/R misses.
+    vert_delta: float | None = None
+    if landmarks is not None:
+        vert = vertical_illum.vertical_illumination_delta(bgr, landmarks)
+        if vert is not None:
+            vert_delta = vert["delta_pct"]
+            metrics["vertical_illumination"] = {
+                "delta_pct": round(vert["delta_pct"], 1),
+                "upper_L": round(vert["upper_L"], 1),
+                "lower_L": round(vert["lower_L"], 1),
+            }
+            if vert["delta_pct"] >= config.GATE_VERT_ILLUM_REJECT:
+                return GateResult(
+                    False,
+                    "uneven_lighting",
+                    _MESSAGES["uneven_lighting"],
+                    1,
+                    metrics,
+                    bisenet_overlay_png=bisenet_overlay,
+                    bisenet_mask_png=bisenet_mask,
+                )
+
     warnings, warning_message = soft_warnings_for_face_height(face_h)
     illum_warnings, illum_message = soft_warning_for_illumination(illum_scalar)
     if illum_warnings:
@@ -577,6 +601,21 @@ def validate_image(data: bytes) -> GateResult:
                 f"{warning_message}\n\n{illum_message}"
                 if warning_message
                 else illum_message
+            )
+    vert_warnings, vert_message = soft_warning_for_vertical_illumination(
+        vert_delta
+    )
+    if vert_warnings:
+        for w in vert_warnings:
+            if w not in warnings:
+                warnings = warnings + [w]
+        if vert_message and (
+            not warning_message or vert_message not in warning_message
+        ):
+            warning_message = (
+                f"{warning_message}\n\n{vert_message}"
+                if warning_message
+                else vert_message
             )
     blur_warnings, blur_message = soft_warning_for_face_blur(face_blur)
     if blur_warnings:

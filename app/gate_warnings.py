@@ -12,9 +12,9 @@ WARNING_MESSAGES = {
         "Лишнее по краям обрежется автоматически."
     ),
     "uneven_lighting": (
-        "Свет падает на лицо немного сбоку. Такое фото может не пройти "
-        "проверку на Госуслугах — лучше встать лицом к окну или источнику "
-        "света и переснять."
+        "Свет падает на лицо немного сбоку, сверху или снизу. Такое фото "
+        "может не пройти проверку на Госуслугах — лучше встать лицом к "
+        "окну или источнику света и переснять."
     ),
     "blur_soft": (
         "Фото мягкое — вблизи не хватает резкости, Госуслуги такое могут "
@@ -53,6 +53,25 @@ def soft_warning_for_illumination(
         config.GATE_ILLUM_SCALAR_WARN if threshold is None else float(threshold)
     )
     if float(scalar) < limit:
+        return (
+            ["uneven_lighting"],
+            WARNING_MESSAGES["uneven_lighting"],
+        )
+    return [], None
+
+
+def soft_warning_for_vertical_illumination(
+    delta_pct: float | None,
+    *,
+    threshold: float | None = None,
+) -> tuple[list[str], str | None]:
+    """Soft advisory for borderline upper↔lower lighting — never fails gate."""
+    if delta_pct is None:
+        return [], None
+    limit = (
+        config.GATE_VERT_ILLUM_WARN if threshold is None else float(threshold)
+    )
+    if float(delta_pct) >= limit:
         return (
             ["uneven_lighting"],
             WARNING_MESSAGES["uneven_lighting"],

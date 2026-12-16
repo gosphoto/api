@@ -60,6 +60,17 @@ GATE_ILLUM_SCALAR_REJECT = float(os.getenv("GATE_ILLUM_SCALAR_REJECT", "45"))
 GATE_ILLUM_SCALAR_WARN = float(os.getenv("GATE_ILLUM_SCALAR_WARN", "65"))
 EDIT_ILLUM_SCALAR_MIN = float(os.getenv("EDIT_ILLUM_SCALAR_MIN", "68"))
 
+# Vertical (upper↔lower face) luminance delta %, higher = more uneven.
+# OFIQ IlluminationUniformity is L/R cheeks only; Госуслуги still reject
+# top/bottom fill (20261216T162019Z_selfie / result 838152…: OFIQ 90 but
+# up_lo≈18.9). Calibrated 2026-12-16 on 50 recent prod in.*: up_lo
+# p50≈3 / p90≈8 / p95≈13 / max 26. REJECT=15 cuts the monitor-side
+# selfie and leaves p95 through; WARN=10 advises the 10–15 band;
+# EDIT_MAX=15 matches reject (edited digital stayed ~21).
+GATE_VERT_ILLUM_REJECT = float(os.getenv("GATE_VERT_ILLUM_REJECT", "15"))
+GATE_VERT_ILLUM_WARN = float(os.getenv("GATE_VERT_ILLUM_WARN", "10"))
+EDIT_VERT_ILLUM_MAX = float(os.getenv("EDIT_VERT_ILLUM_MAX", "15"))
+
 CORS_ORIGINS = [
     o.strip()
     for o in os.getenv(

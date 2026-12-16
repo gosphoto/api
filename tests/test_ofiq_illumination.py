@@ -95,6 +95,9 @@ def test_large_image_is_resized_before_measure(monkeypatch):
 @pytest.fixture
 def _thresholds(monkeypatch):
     monkeypatch.setattr(config, "EDIT_ILLUM_SCALAR_MIN", 68.0)
+    monkeypatch.setattr(config, "EDIT_VERT_ILLUM_MAX", 15.0)
+    # Isolate OFIQ retry tests from MediaPipe vertical measure.
+    monkeypatch.setattr(main_mod, "_vertical_meta_from_bgr", lambda bgr: None)
 
 
 def _illum_seq(monkeypatch, values):
