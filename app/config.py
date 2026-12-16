@@ -17,10 +17,17 @@ MAX_YAW_DEG = float(os.getenv("GATE_MAX_YAW_DEG", "25"))
 MAX_PITCH_DEG = float(os.getenv("GATE_MAX_PITCH_DEG", "25"))
 MAX_ROLL_DEG = float(os.getenv("GATE_MAX_ROLL_DEG", "28"))
 
-# Laplacian variance below this → blur. Scored on non-white pixels so a
-# studio cutout is not punished for a flat #FFF backdrop.
-# Soft studio / baby phone JPEGs often land ~10–25; keep only trash (<~10) out.
+# Subject Laplacian (non-white pixels) — trash floor only. Soft phone JPEGs
+# that look OK far away but mushy up close are gated by FACE_BLUR_* instead.
 MIN_BLUR_VARIANCE = float(os.getenv("GATE_MIN_BLUR_VARIANCE", "10"))
+
+# Face-mesh hull Laplacian after resize to 256px height. Calibrated 2026-12-16
+# on ~400 prod pairs + 150 paid: population p10≈41 / p25≈76 / p50≈134;
+# anchor soft IMG_2582 (20261216T145231Z) face_blur≈50.6; paid p10≈50.6.
+# REJECT=51 catches the soft-in-close band (~10% of historical paid were as
+# soft — same Gosuslugi risk). WARN=80 ≈ population p25 soft advisory.
+GATE_FACE_BLUR_REJECT = float(os.getenv("GATE_FACE_BLUR_REJECT", "51"))
+GATE_FACE_BLUR_WARN = float(os.getenv("GATE_FACE_BLUR_WARN", "80"))
 
 # Soft warning (does not fail gate): forehead→chin height as a fraction of
 # frame height. Calibrated on prod pairs (2026-11): Roman close selfie

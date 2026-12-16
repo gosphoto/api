@@ -32,6 +32,9 @@ REJECT_MESSAGE = (
 def _thresholds(monkeypatch):
     monkeypatch.setattr(config, "GATE_ILLUM_SCALAR_REJECT", 45.0)
     monkeypatch.setattr(config, "GATE_ILLUM_SCALAR_WARN", 65.0)
+    # Keep face-blur gate out of the way for lighting assertions.
+    monkeypatch.setattr(config, "GATE_FACE_BLUR_REJECT", 1.0)
+    monkeypatch.setattr(config, "GATE_FACE_BLUR_WARN", 1.0)
 
 
 def _mock_scalar(monkeypatch, value):

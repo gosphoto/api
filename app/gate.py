@@ -18,6 +18,7 @@ from . import bangs as bangs_mod
 from . import config
 from . import ofiq_quality
 from .gate_warnings import (
+    soft_warning_for_face_blur,
     soft_warning_for_illumination,
     soft_warnings_for_face_height,
 )
@@ -160,23 +161,73 @@ def _blur_score(bgr: np.ndarray) -> float:
     return float(lap.var())
 
 
-def _face_chroma_p90(bgr: np.ndarray, landmarks) -> float:
-    """P90 per-pixel chroma inside the face-mesh convex hull (0 = pure gray)."""
+# Face blur: Laplacian on mesh hull after fixed-height resize so phone
+# distance / megapixels do not dominate the score.
+_FACE_BLUR_TARGET_H = 256
+_FACE_BLUR_MIN_PIX = 32
+
+
+def _face_mesh_mask(bgr: np.ndarray, landmarks) -> np.ndarray | None:
+    """Binary mask from face-mesh convex hull (slightly eroded)."""
     h, w = bgr.shape[:2]
     pts = np.array(
         [[int(round(lm.x * w)), int(round(lm.y * h))] for lm in landmarks],
         dtype=np.int32,
     )
     if len(pts) < 3:
-        return 0.0
+        return None
     mask = np.zeros((h, w), dtype=np.uint8)
     hull = cv2.convexHull(pts)
     cv2.fillConvexPoly(mask, hull, 255)
-    # Shrink slightly so hair / backdrop edge pixels do not inflate chroma.
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     eroded = cv2.erode(mask, kernel, iterations=1)
-    if int(eroded.sum()) >= 32 * 255:
-        mask = eroded
+    if int(eroded.sum()) >= _FACE_BLUR_MIN_PIX * 255:
+        return eroded
+    if int(mask.sum()) >= _FACE_BLUR_MIN_PIX * 255:
+        return mask
+    return None
+
+
+def _face_blur_score(bgr: np.ndarray, landmarks) -> float | None:
+    """Laplacian variance inside face hull, resized to 256px height."""
+    mask = _face_mesh_mask(bgr, landmarks)
+    if mask is None:
+        return None
+    ys, xs = np.where(mask > 0)
+    if len(xs) < _FACE_BLUR_MIN_PIX:
+        return None
+    h, w = bgr.shape[:2]
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    pad = int(0.05 * max(y1 - y0, x1 - x0))
+    y0, x0 = max(0, y0 - pad), max(0, x0 - pad)
+    y1, x1 = min(h, y1 + pad), min(w, x1 + pad)
+    face = bgr[y0:y1, x0:x1]
+    face_mask = mask[y0:y1, x0:x1]
+    fh, fw = face.shape[:2]
+    if fh < 8 or fw < 8:
+        return None
+    scale = _FACE_BLUR_TARGET_H / float(fh)
+    new_w = max(1, int(round(fw * scale)))
+    face_r = cv2.resize(
+        face, (new_w, _FACE_BLUR_TARGET_H), interpolation=cv2.INTER_AREA
+    )
+    mask_r = cv2.resize(
+        face_mask, (new_w, _FACE_BLUR_TARGET_H), interpolation=cv2.INTER_NEAREST
+    )
+    gray = cv2.cvtColor(face_r, cv2.COLOR_BGR2GRAY)
+    lap = cv2.Laplacian(gray, cv2.CV_64F)
+    subject = mask_r > 0
+    if int(subject.sum()) < _FACE_BLUR_MIN_PIX:
+        return float(lap.var())
+    return float(lap[subject].var())
+
+
+def _face_chroma_p90(bgr: np.ndarray, landmarks) -> float:
+    """P90 per-pixel chroma inside the face-mesh convex hull (0 = pure gray)."""
+    mask = _face_mesh_mask(bgr, landmarks)
+    if mask is None:
+        return 0.0
     ys, xs = np.where(mask > 0)
     if len(xs) == 0:
         return 0.0
@@ -411,6 +462,7 @@ def validate_image(data: bytes) -> GateResult:
     bisenet_overlay: bytes | None = None
     bisenet_mask: bytes | None = None
 
+    face_blur: float | None = None
     if landmarks is not None:
         chroma_p90 = _face_chroma_p90(bgr, landmarks)
         metrics["face_chroma_p90"] = round(chroma_p90, 2)
@@ -418,6 +470,9 @@ def validate_image(data: bytes) -> GateResult:
             return GateResult(
                 False, "grayscale", _MESSAGES["grayscale"], 1, metrics
             )
+        face_blur = _face_blur_score(bgr, landmarks)
+        if face_blur is not None:
+            metrics["face_blur"] = round(face_blur, 2)
         bangs_scores = bangs_mod.bangs_on_brows_score(bgr, landmarks)
         bisenet_overlay = bangs_scores.pop("bisenet_overlay_png", None)
         bisenet_mask = bangs_scores.pop("bisenet_mask_png", None)
@@ -468,12 +523,29 @@ def validate_image(data: bytes) -> GateResult:
             bisenet_overlay_png=bisenet_overlay,
             bisenet_mask_png=bisenet_mask,
         )
+
+    # Subject trash floor + face-normalized sharpness (passport soft-blur).
     if blur < config.MIN_BLUR_VARIANCE:
         metrics["blur_low"] = True
-        log.info(
-            "gate: low blur=%.2f (< %.1f), passing through",
-            blur,
-            config.MIN_BLUR_VARIANCE,
+        return GateResult(
+            False,
+            "blur",
+            _MESSAGES["blur"],
+            1,
+            metrics,
+            bisenet_overlay_png=bisenet_overlay,
+            bisenet_mask_png=bisenet_mask,
+        )
+    if face_blur is not None and face_blur < config.GATE_FACE_BLUR_REJECT:
+        metrics["blur_low"] = True
+        return GateResult(
+            False,
+            "blur",
+            _MESSAGES["blur"],
+            1,
+            metrics,
+            bisenet_overlay_png=bisenet_overlay,
+            bisenet_mask_png=bisenet_mask,
         )
 
     # OFIQ IlluminationUniformity — hard reject only for extreme side light.
@@ -505,6 +577,15 @@ def validate_image(data: bytes) -> GateResult:
                 f"{warning_message}\n\n{illum_message}"
                 if warning_message
                 else illum_message
+            )
+    blur_warnings, blur_message = soft_warning_for_face_blur(face_blur)
+    if blur_warnings:
+        warnings = warnings + blur_warnings
+        if blur_message:
+            warning_message = (
+                f"{warning_message}\n\n{blur_message}"
+                if warning_message
+                else blur_message
             )
     return GateResult(
         True,

@@ -16,6 +16,11 @@ WARNING_MESSAGES = {
         "проверку на Госуслугах — лучше встать лицом к окну или источнику "
         "света и переснять."
     ),
+    "blur_soft": (
+        "Фото мягкое — вблизи не хватает резкости, Госуслуги такое могут "
+        "не принять. Переснимите при хорошем свете, держите камеру устойчиво "
+        "и дождитесь автофокуса."
+    ),
 }
 
 
@@ -51,5 +56,24 @@ def soft_warning_for_illumination(
         return (
             ["uneven_lighting"],
             WARNING_MESSAGES["uneven_lighting"],
+        )
+    return [], None
+
+
+def soft_warning_for_face_blur(
+    face_blur: float | None,
+    *,
+    threshold: float | None = None,
+) -> tuple[list[str], str | None]:
+    """Soft advisory for soft-but-not-trash faces — never fails the gate."""
+    if face_blur is None:
+        return [], None
+    limit = (
+        config.GATE_FACE_BLUR_WARN if threshold is None else float(threshold)
+    )
+    if float(face_blur) < limit:
+        return (
+            ["blur_soft"],
+            WARNING_MESSAGES["blur_soft"],
         )
     return [], None
