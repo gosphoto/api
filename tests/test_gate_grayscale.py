@@ -22,6 +22,10 @@ def _no_lighting_signal(monkeypatch):
     Soft fixtures (color_2 face_blur≈40) are covered by test_gate_blur.py.
     """
     monkeypatch.setattr(ofiq_quality, "illumination_scalar", lambda bgr: None)
+    monkeypatch.setattr(
+        "app.vertical_illum.vertical_illumination_delta",
+        lambda bgr, landmarks: None,
+    )
     monkeypatch.setattr(config, "GATE_FACE_BLUR_REJECT", 1.0)
     monkeypatch.setattr(config, "GATE_FACE_BLUR_WARN", 1.0)
 
