@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from app import config
 from app import ofiq_quality
 from app.gate import validate_image
 
@@ -18,8 +19,11 @@ def _no_lighting_signal(monkeypatch):
     scalar 35 — same band as the Gosuslugi-rejected Elena anchor), so the
     uneven_lighting gate would reject it for a reason unrelated to chroma.
     Lighting branches have their own tests (test_gate_lighting_reject.py).
+    Soft fixtures (color_2 face_blur≈40) are covered by test_gate_blur.py.
     """
     monkeypatch.setattr(ofiq_quality, "illumination_scalar", lambda bgr: None)
+    monkeypatch.setattr(config, "GATE_FACE_BLUR_REJECT", 1.0)
+    monkeypatch.setattr(config, "GATE_FACE_BLUR_WARN", 1.0)
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "grayscale_gate"
 
