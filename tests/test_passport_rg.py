@@ -19,11 +19,11 @@ def test_zagran_preset_is_above_gosuslugi_floor():
 
     p = config.resolve_doc_preset("zagran")
     assert p["doc_type"] == "zagran"
-    assert p["dpi"] == 600
-    assert p["width"] == math.ceil(35 / 25.4 * 600)
-    assert p["height"] == math.ceil(45 / 25.4 * 600)
-    assert p["width"] == 827
-    assert p["height"] == 1063
+    assert p["dpi"] == 360
+    assert p["width"] == math.ceil(35 / 25.4 * 360)
+    assert p["height"] == math.ceil(45 / 25.4 * 360)
+    assert p["width"] == 497
+    assert p["height"] == 638
     assert p["width"] > 413
     assert p["height"] > 531
     assert p["jpeg_max_bytes"] == 2 * 1024 * 1024
@@ -97,4 +97,4 @@ def test_encode_jpeg_zagran_dpi_and_budget():
     from PIL import Image
 
     img = Image.open(BytesIO(jpeg))
-    assert img.info.get("dpi") == (600.0, 600.0) or img.info.get("dpi") == (600, 600)
+    assert img.info.get("dpi") == (360.0, 360.0) or img.info.get("dpi") == (360, 360)

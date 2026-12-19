@@ -435,16 +435,16 @@ def test_rebake_zagran_uses_preset_dpi(tmp_path, monkeypatch):
         _jpeg(size=(48, 60)),
         _jpeg(size=(80, 50)),
         meta={"doc_type": "zagran"},
-        digital_base_jpeg=_jpeg((80, 80, 80), size=(827, 1063)),
+        digital_base_jpeg=_jpeg((80, 80, 80), size=(497, 638)),
     )
     assert rid
     folder = results.result_dir(rid)
-    (folder / "digital.jpg").write_bytes(_jpeg((80, 80, 80), size=(827, 1063)))
+    (folder / "digital.jpg").write_bytes(_jpeg((80, 80, 80), size=(497, 638)))
     (folder / "print.jpg").write_bytes(_jpeg((80, 80, 80), size=(60, 90)))
     results.rebake_brightness(rid, 1.2)
     with Image.open(folder / "digital.jpg") as img:
         dpi = tuple(round(v) for v in img.info["dpi"])
-    assert dpi == (600, 600) == (config.ZAGRAN_DPI, config.ZAGRAN_DPI)
+    assert dpi == (360, 360) == (config.ZAGRAN_DPI, config.ZAGRAN_DPI)
 
 
 def test_rebake_rereads_meta_before_write(tmp_path, monkeypatch):
