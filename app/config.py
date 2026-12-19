@@ -272,7 +272,7 @@ JPEG_MAX_BYTES = int(os.getenv("JPEG_MAX_BYTES", str(300 * 1024)))
 DOC_TYPE_PASSPORT_RF = "passport_rf"
 DOC_TYPE_ZAGRAN = "zagran"
 DEFAULT_DOC_TYPE = DOC_TYPE_PASSPORT_RF
-ZAGRAN_DPI = int(os.getenv("ZAGRAN_DPI", "360"))
+ZAGRAN_DPI = int(os.getenv("ZAGRAN_DPI", "600"))
 ZAGRAN_JPEG_MAX_BYTES = int(
     os.getenv("ZAGRAN_JPEG_MAX_BYTES", str(2 * 1024 * 1024))
 )
@@ -371,7 +371,7 @@ PROCESS_CACHE_ENABLED = os.getenv("PROCESS_CACHE_ENABLED", "1").strip().lower() 
     "on",
 )
 # Bump to invalidate today's cache after prompt/model changes.
-PROCESS_CACHE_VERSION = os.getenv("PROCESS_CACHE_VERSION", "7").strip()
+PROCESS_CACHE_VERSION = os.getenv("PROCESS_CACHE_VERSION", "8").strip()
 
 # Feedback form → SMTP (mail.antonbutov.com)
 SMTP_HOST = os.getenv("SMTP_HOST", "mail.antonbutov.com").strip()
