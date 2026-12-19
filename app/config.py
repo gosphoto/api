@@ -256,8 +256,8 @@ FACE_RATIO_MAX = float(os.getenv("FACE_RATIO_MAX", "0.80"))
 def crop_face_ratio_aim() -> float:
     """Head ratio the crop actually aims at (PASSPORT_FACE_RATIO × experiment)."""
     return float(PASSPORT_FACE_RATIO) * float(FACE_SIZE_EXPERIMENT)
-# Верхнее поле ~4.5 мм из 45 мм
-PASSPORT_TOP_MARGIN = float(os.getenv("PASSPORT_TOP_MARGIN", "0.10"))
+# Верхнее поле ~6.3 мм из 45 мм (запас сверху, чтобы можно было двигать в редакторе Госуслуг)
+PASSPORT_TOP_MARGIN = float(os.getenv("PASSPORT_TOP_MARGIN", "0.14"))
 HEAD_HEIGHT_MM_MIN = float(os.getenv("HEAD_HEIGHT_MM_MIN", "28"))
 HEAD_HEIGHT_MM_MAX = float(os.getenv("HEAD_HEIGHT_MM_MAX", "36"))
 HEAD_WIDTH_MM_MIN = float(os.getenv("HEAD_WIDTH_MM_MIN", "18"))
