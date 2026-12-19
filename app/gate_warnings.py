@@ -21,6 +21,11 @@ WARNING_MESSAGES = {
         "не принять. Переснимите при хорошем свете, держите камеру устойчиво "
         "и дождитесь автофокуса."
     ),
+    "pose_borderline": (
+        "Голова слегка наклонена или повёрнута — Госуслуги могут отклонить "
+        "такое фото. Держите камеру строго на уровне глаз, смотрите прямо "
+        "в объектив, не опускайте и не задирайте подбородок."
+    ),
 }
 
 
@@ -94,5 +99,33 @@ def soft_warning_for_face_blur(
         return (
             ["blur_soft"],
             WARNING_MESSAGES["blur_soft"],
+        )
+    return [], None
+
+
+def soft_warning_for_head_pose(
+    pitch_deg: float | None,
+    yaw_deg: float | None,
+    *,
+    pitch_threshold: float | None = None,
+    yaw_threshold: float | None = None,
+) -> tuple[list[str], str | None]:
+    """Soft advisory for borderline OFIQ head pitch/yaw — never fails gate."""
+    p_limit = (
+        config.GATE_OFIQ_PITCH_WARN
+        if pitch_threshold is None
+        else float(pitch_threshold)
+    )
+    y_limit = (
+        config.GATE_OFIQ_YAW_WARN
+        if yaw_threshold is None
+        else float(yaw_threshold)
+    )
+    if (pitch_deg is not None and abs(float(pitch_deg)) >= p_limit) or (
+        yaw_deg is not None and abs(float(yaw_deg)) >= y_limit
+    ):
+        return (
+            ["pose_borderline"],
+            WARNING_MESSAGES["pose_borderline"],
         )
     return [], None

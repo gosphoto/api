@@ -62,27 +62,48 @@ def warmup() -> None:
         pass
 
 
-def _find_illumination(vec: dict) -> dict | None:
-    """Extract the IlluminationUniformity entry, tolerant to key spelling."""
+def _find_measure(vec: dict, canonical: str) -> dict | None:
+    """Extract a named OFIQ measure entry, tolerant to key spelling."""
+    target = canonical.replace("_", "").replace(" ", "").lower()
     for key, value in vec.items():
-        if key.replace("_", "").replace(" ", "").lower() == "illuminationuniformity":
+        if key.replace("_", "").replace(" ", "").lower() == target:
             return value if isinstance(value, dict) else None
     return None
 
 
-def illumination_scalar(bgr: np.ndarray) -> dict[str, float] | None:
-    """Return {"scalar": 0-100, "raw": 0-1} or None when there is no signal.
+def _extract_head_pose(vec: dict) -> dict[str, float] | None:
+    """Extract HeadPoseYaw / HeadPosePitch / HeadPoseRoll (raw deg + scalar)."""
+    yaw = _find_measure(vec, "HeadPoseYaw")
+    pitch = _find_measure(vec, "HeadPosePitch")
+    roll = _find_measure(vec, "HeadPoseRoll")
+    if not yaw or not pitch:
+        return None
+    if yaw.get("raw") is None or pitch.get("raw") is None:
+        return None
+    out: dict[str, float] = {
+        "yaw_deg": float(yaw["raw"]),
+        "yaw_scalar": float(yaw.get("scalar") or 0.0),
+        "pitch_deg": float(pitch["raw"]),
+        "pitch_scalar": float(pitch.get("scalar") or 0.0),
+    }
+    if roll and roll.get("raw") is not None:
+        out["roll_deg"] = float(roll["raw"])
+        out["roll_scalar"] = float(roll.get("scalar") or 0.0)
+    return out
 
-    None means: disabled, OFIQ unavailable, no face found, or any pipeline
-    error — callers must treat None as "no opinion", never as a reject.
+
+def quality_signals(bgr: np.ndarray) -> dict[str, Any] | None:
+    """Return {"illumination": ..., "head_pose": ...} from one OFIQ pass.
+
+    Returns None when disabled, OFIQ unavailable, no face found, or on error.
+    Callers must treat None as "no opinion", never as a reject.
     """
     if not config.OFIQ_ENABLED:
         return None
     try:
         ofiq = _get_ofiq()
-        # Full-res phone shots take ~25 s/image on CPU; the measure is
-        # histogram-based and scale-robust, so measure the same frame the
-        # gate sees (MAX_IMAGE_SIDE) — calibrated at 1600 px.
+        # Full-res phone shots take ~25 s/image on CPU; measure the same frame
+        # the gate sees (MAX_IMAGE_SIDE) — calibrated at 1600 px.
         h, w = bgr.shape[:2]
         side = max(h, w)
         if side > config.MAX_IMAGE_SIDE:
@@ -97,13 +118,30 @@ def illumination_scalar(bgr: np.ndarray) -> dict[str, float] | None:
         with _lock:
             vec = ofiq.vector_quality(rgb, include_raw=True)
     except Exception as e:
-        log.info("OFIQ illumination skipped: %s", e)
+        log.info("OFIQ quality skipped: %s", e)
         return None
-    entry = _find_illumination(vec if isinstance(vec, dict) else {})
-    if not entry:
+    if not isinstance(vec, dict):
         return None
-    scalar = entry.get("scalar")
-    raw = entry.get("raw")
-    if scalar is None or raw is None:
+    illum_entry = _find_measure(vec, "IlluminationUniformity")
+    illum = None
+    if (
+        illum_entry
+        and illum_entry.get("scalar") is not None
+        and illum_entry.get("raw") is not None
+    ):
+        illum = {
+            "scalar": float(illum_entry["scalar"]),
+            "raw": float(illum_entry["raw"]),
+        }
+    head_pose = _extract_head_pose(vec)
+    if illum is None and head_pose is None:
         return None
-    return {"scalar": float(scalar), "raw": float(raw)}
+    return {"illumination": illum, "head_pose": head_pose}
+
+
+def illumination_scalar(bgr: np.ndarray) -> dict[str, float] | None:
+    """Return {"scalar": 0-100, "raw": 0-1} or None when there is no signal."""
+    signals = quality_signals(bgr)
+    if not signals:
+        return None
+    return signals.get("illumination")

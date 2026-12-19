@@ -42,8 +42,10 @@ def _thresholds(monkeypatch):
 def _mock_scalar(monkeypatch, value):
     monkeypatch.setattr(
         ofiq_quality,
-        "illumination_scalar",
-        lambda bgr: None if value is None else {"scalar": value, "raw": 0.05},
+        "quality_signals",
+        lambda bgr: None
+        if value is None
+        else {"illumination": {"scalar": value, "raw": 0.05}, "head_pose": None},
     )
 
 

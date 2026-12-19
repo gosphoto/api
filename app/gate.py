@@ -20,6 +20,7 @@ from . import ofiq_quality
 from . import vertical_illum
 from .gate_warnings import (
     soft_warning_for_face_blur,
+    soft_warning_for_head_pose,
     soft_warning_for_illumination,
     soft_warning_for_vertical_illumination,
     soft_warnings_for_face_height,
@@ -240,18 +241,20 @@ def _face_chroma_p90(bgr: np.ndarray, landmarks) -> float:
 
 
 def _euler_from_matrix(mat4: np.ndarray) -> tuple[float, float, float]:
-    """Extract yaw/pitch/roll (degrees) from 4x4 facial transformation matrix."""
+    """Extract yaw/pitch/roll (degrees) from 4x4 MediaPipe facial transformation matrix.
+
+    MediaPipe camera/face frame: X = right (pitch), Y = up (yaw), Z = forward (2D roll).
+    """
     r = mat4[:3, :3]
-    # ZYX-ish from rotation matrix (MediaPipe camera/face frame)
     sy = math.sqrt(r[0, 0] ** 2 + r[1, 0] ** 2)
     singular = sy < 1e-6
     if not singular:
-        pitch = math.atan2(-r[2, 0], sy)
-        yaw = math.atan2(r[1, 0], r[0, 0])
-        roll = math.atan2(r[2, 1], r[2, 2])
+        pitch = math.atan2(r[2, 1], r[2, 2])
+        yaw = math.atan2(-r[2, 0], sy)
+        roll = math.atan2(r[1, 0], r[0, 0])
     else:
-        pitch = math.atan2(-r[2, 0], sy)
-        yaw = math.atan2(-r[0, 1], r[1, 1])
+        pitch = math.atan2(-r[1, 2], r[1, 1])
+        yaw = math.atan2(-r[2, 0], sy)
         roll = 0.0
     return math.degrees(yaw), math.degrees(pitch), math.degrees(roll)
 
@@ -550,9 +553,49 @@ def validate_image(data: bytes) -> GateResult:
             bisenet_mask_png=bisenet_mask,
         )
 
-    # OFIQ IlluminationUniformity — hard reject only for extreme side light.
-    illum = ofiq_quality.illumination_scalar(bgr)
+    # OFIQ quality vector (one pass): IlluminationUniformity + HeadPoseYaw/Pitch.
+    ofiq_sig = ofiq_quality.quality_signals(bgr)
+    illum = ofiq_sig.get("illumination") if ofiq_sig else None
+    ofiq_pose = ofiq_sig.get("head_pose") if ofiq_sig else None
     illum_scalar: float | None = None
+    ofiq_pitch: float | None = None
+    ofiq_yaw: float | None = None
+
+    if ofiq_pose is not None:
+        ofiq_yaw = ofiq_pose["yaw_deg"]
+        ofiq_pitch = ofiq_pose["pitch_deg"]
+        metrics["ofiq_pose"] = {
+            "yaw_deg": round(ofiq_yaw, 2),
+            "pitch_deg": round(ofiq_pitch, 2),
+            **(
+                {"roll_deg": round(ofiq_pose["roll_deg"], 2)}
+                if "roll_deg" in ofiq_pose
+                else {}
+            ),
+            "yaw_scalar": round(ofiq_pose["yaw_scalar"], 1),
+            "pitch_scalar": round(ofiq_pose["pitch_scalar"], 1),
+        }
+        if abs(ofiq_yaw) > config.GATE_OFIQ_YAW_REJECT:
+            return GateResult(
+                False,
+                "pose_yaw",
+                _MESSAGES["pose_yaw"],
+                1,
+                metrics,
+                bisenet_overlay_png=bisenet_overlay,
+                bisenet_mask_png=bisenet_mask,
+            )
+        if abs(ofiq_pitch) > config.GATE_OFIQ_PITCH_REJECT:
+            return GateResult(
+                False,
+                "pose_pitch",
+                _MESSAGES["pose_pitch"],
+                1,
+                metrics,
+                bisenet_overlay_png=bisenet_overlay,
+                bisenet_mask_png=bisenet_mask,
+            )
+
     if illum is not None:
         illum_scalar = illum["scalar"]
         metrics["ofiq_illumination"] = {
@@ -625,6 +668,17 @@ def validate_image(data: bytes) -> GateResult:
                 f"{warning_message}\n\n{blur_message}"
                 if warning_message
                 else blur_message
+            )
+    pose_warnings, pose_message = soft_warning_for_head_pose(
+        ofiq_pitch, ofiq_yaw
+    )
+    if pose_warnings:
+        warnings = warnings + pose_warnings
+        if pose_message:
+            warning_message = (
+                f"{warning_message}\n\n{pose_message}"
+                if warning_message
+                else pose_message
             )
     return GateResult(
         True,

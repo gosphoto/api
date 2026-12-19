@@ -60,6 +60,16 @@ GATE_ILLUM_SCALAR_REJECT = float(os.getenv("GATE_ILLUM_SCALAR_REJECT", "45"))
 GATE_ILLUM_SCALAR_WARN = float(os.getenv("GATE_ILLUM_SCALAR_WARN", "65"))
 EDIT_ILLUM_SCALAR_MIN = float(os.getenv("EDIT_ILLUM_SCALAR_MIN", "68"))
 
+# OFIQ HeadPoseYaw / HeadPosePitch (ISO/IEC 29794-5:2025, 3DDFA-V2 CNN, degrees).
+# ICAO Doc 9303 passport tolerance is ±5° for yaw & pitch (2D crop fixes roll only).
+# Calibrated 2026-12-19 on 48 prod pairs:
+# |yaw| p50=1.68° / p90=3.62° / max=6.40°; |pitch| p50=4.02° / p75=7.64° / p90=11.33° / max=13.56°.
+# Gosuslugi-rejected anchor (20261219T030111Z_upload): pitch=+6.6° in / +5.8° out.
+GATE_OFIQ_PITCH_REJECT = float(os.getenv("GATE_OFIQ_PITCH_REJECT", "10.0"))
+GATE_OFIQ_PITCH_WARN = float(os.getenv("GATE_OFIQ_PITCH_WARN", "5.5"))
+GATE_OFIQ_YAW_REJECT = float(os.getenv("GATE_OFIQ_YAW_REJECT", "8.0"))
+GATE_OFIQ_YAW_WARN = float(os.getenv("GATE_OFIQ_YAW_WARN", "5.0"))
+
 # Vertical (upper↔lower face) luminance delta %, higher = more uneven.
 # OFIQ IlluminationUniformity is L/R cheeks only; Госуслуги still reject
 # top/bottom fill (20261216T162019Z_selfie / result 838152…: OFIQ 90 but
