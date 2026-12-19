@@ -244,7 +244,7 @@ jobs:
           data["POST_CROP_CLEANUP_ENABLED"] = "0"
           data["POST_CROP_CLEANUP_MODEL"] = data["RIVERFLOW_MODEL"]
           data["PROCESS_CACHE_ENABLED"] = "0"
-          data["PROCESS_CACHE_VERSION"] = "crop-0715-zagran-600dpi-v1"
+          data["PROCESS_CACHE_VERSION"] = "crop-0715-zagran-600dpi-v2"
           data["PASSPORT_CROP_WIDTH_CORR"] = "1"
           data["EDIT_ROUTE_PRO_ON_MESSY_HAIR"] = "0"
           data["HAIR_EDGE_SOFTEN"] = "1"
@@ -258,7 +258,7 @@ jobs:
           data["RESUME_UPSELL_ENABLED"] = "0"
           data.setdefault("FREE_DOWNLOAD_UNLOCK", "0")
           data.setdefault("PAYMENT_SYNC_INTERVAL_SECONDS", "30")
-          data["ZAGRAN_DPI"] = "360"
+          data["ZAGRAN_DPI"] = "600"
           data["SKIP_EDIT_IF_READY"] = "0"
 
           # Resolve customerCode from Tochka using JWT if missing
