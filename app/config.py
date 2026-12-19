@@ -244,11 +244,11 @@ PASSPORT_HEIGHT = int(
 PASSPORT_FACE_RATIO = float(os.getenv("PASSPORT_FACE_RATIO", "0.75"))
 # ---------------------------------------------------------------------------
 # Face size knob: PASSPORT_FACE_RATIO × FACE_SIZE_EXPERIMENT.
-# 2026-12-06: Госуслуги soft-reject «лицо слишком крупно» — step down again
-# to 0.85 (≈0.6375 / 28.7 mm). Soft floor HEAD_HEIGHT_MM_MIN follows.
+# 2026-12-19: Gosuslugi crop overlay ("Подбородок должен быть ниже этой линии")
+# showed chin well above the line at 0.85 (0.6375); restored to 1.0 (0.75 / 33.8 mm).
 # One knob — do not scatter multipliers elsewhere. Override via env if needed.
 # ---------------------------------------------------------------------------
-FACE_SIZE_EXPERIMENT = float(os.getenv("FACE_SIZE_EXPERIMENT", "0.85"))
+FACE_SIZE_EXPERIMENT = float(os.getenv("FACE_SIZE_EXPERIMENT", "1.0"))
 FACE_RATIO_MIN = float(os.getenv("FACE_RATIO_MIN", "0.63"))
 FACE_RATIO_MAX = float(os.getenv("FACE_RATIO_MAX", "0.80"))
 
