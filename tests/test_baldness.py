@@ -59,7 +59,7 @@ def test_crop_attempts_uses_silhouette_hint_not_bald_grid():
         {"is_bald": False, "crown_factor": 0.59, "gap_ratio": 0.59}
     )
     assert haired[0][0] == 0.59
-    assert haired[0][2] == 0.14
+    assert haired[0][2] == 0.10
 
 
 def test_crop_attempts_default_hint():

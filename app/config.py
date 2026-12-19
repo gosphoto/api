@@ -244,11 +244,11 @@ PASSPORT_HEIGHT = int(
 PASSPORT_FACE_RATIO = float(os.getenv("PASSPORT_FACE_RATIO", "0.75"))
 # ---------------------------------------------------------------------------
 # Face size knob: PASSPORT_FACE_RATIO × FACE_SIZE_EXPERIMENT.
-# 2026-12-19: Gosuslugi crop overlay ("Подбородок должен быть ниже этой линии")
-# showed chin well above the line at 0.85 (0.6375); restored to 1.0 (0.75 / 33.8 mm).
+# 2026-12-19: Matched to Gosuslugi reference (face_ratio=0.715, head=32.2 mm,
+# top_margin=0.10) → 0.75 × 0.953 ≈ 0.715.
 # One knob — do not scatter multipliers elsewhere. Override via env if needed.
 # ---------------------------------------------------------------------------
-FACE_SIZE_EXPERIMENT = float(os.getenv("FACE_SIZE_EXPERIMENT", "1.0"))
+FACE_SIZE_EXPERIMENT = float(os.getenv("FACE_SIZE_EXPERIMENT", "0.953"))
 FACE_RATIO_MIN = float(os.getenv("FACE_RATIO_MIN", "0.63"))
 FACE_RATIO_MAX = float(os.getenv("FACE_RATIO_MAX", "0.80"))
 
@@ -256,8 +256,8 @@ FACE_RATIO_MAX = float(os.getenv("FACE_RATIO_MAX", "0.80"))
 def crop_face_ratio_aim() -> float:
     """Head ratio the crop actually aims at (PASSPORT_FACE_RATIO × experiment)."""
     return float(PASSPORT_FACE_RATIO) * float(FACE_SIZE_EXPERIMENT)
-# Верхнее поле ~6.3 мм из 45 мм (запас сверху, чтобы можно было двигать в редакторе Госуслуг)
-PASSPORT_TOP_MARGIN = float(os.getenv("PASSPORT_TOP_MARGIN", "0.14"))
+# Верхнее поле ~4.5 мм из 45 мм (эталон Госуслуг ~0.097)
+PASSPORT_TOP_MARGIN = float(os.getenv("PASSPORT_TOP_MARGIN", "0.10"))
 HEAD_HEIGHT_MM_MIN = float(os.getenv("HEAD_HEIGHT_MM_MIN", "28"))
 HEAD_HEIGHT_MM_MAX = float(os.getenv("HEAD_HEIGHT_MM_MAX", "36"))
 HEAD_WIDTH_MM_MIN = float(os.getenv("HEAD_WIDTH_MM_MIN", "18"))
