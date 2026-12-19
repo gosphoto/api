@@ -97,4 +97,4 @@ def test_encode_jpeg_zagran_dpi_and_budget():
     from PIL import Image
 
     img = Image.open(BytesIO(jpeg))
-    assert img.info.get("dpi") == (360.0, 360.0) or img.info.get("dpi") == (360, 360)
+    assert img.info.get("dpi") == (600.0, 600.0) or img.info.get("dpi") == (600, 600)
