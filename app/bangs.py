@@ -170,7 +170,10 @@ def hair_oval_intersection(
 
     fallback = 0.0
     if eye_n < 40:
-        ys, xs = np.where(skin | fringe)
+        # Bound fallback to the parsed skin region so background mislabeled as
+        # hair/hat above the head (e.g. a pillow or dark wall) cannot stretch
+        # the box to the top of the frame and trigger a false bangs hit.
+        ys, xs = np.where(skin)
         if len(ys) > 50:
             y0, y1 = int(ys.min()), int(ys.max())
             x0, x1 = int(xs.min()), int(xs.max())

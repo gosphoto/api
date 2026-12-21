@@ -83,3 +83,23 @@ def test_side_strand_coverage(monkeypatch, mirror, cheek_width, brow_side, expec
     scores = bangs_mod.bangs_on_brows_score(np.zeros((h, w, 3), np.uint8), landmarks)
     assert scores["hair_on_cheek"] is expected
     assert scores["side_strands"]["right" if mirror else "left"]["hit"] is expected
+
+
+def test_fallback_ignores_background_hat_above_clean_forehead():
+    # When BiSeNet misses eyes (eye_n == 0) and mislabels background above the
+    # head as hat (class 18), fallback must stay bounded to the skin bbox.
+    mask = np.zeros((200, 120), np.uint8)
+    mask[:80, :] = 18  # background pillow/wall mislabeled as hat
+    mask[80:90, 35:85] = face_parse.CLASS_HAIR  # hair on crown above forehead
+    mask[90:170, 35:85] = face_parse.CLASS_SKIN  # clean forehead + face
+
+    scores = bangs_mod.hair_oval_intersection(mask)
+    assert scores["eye_pix"] == 0
+    assert scores["fallback"] < scores["thresh_fallback"]
+    assert scores["bangs_on_brows"] is False
+
+    # Adding actual bangs overlapping the upper skin bbox must still reject.
+    mask[90:125, 40:80] = face_parse.CLASS_HAIR
+    scores_with_bangs = bangs_mod.hair_oval_intersection(mask)
+    assert scores_with_bangs["bangs_on_brows"] is True
+
