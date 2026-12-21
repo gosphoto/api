@@ -70,6 +70,25 @@ GATE_OFIQ_PITCH_WARN = float(os.getenv("GATE_OFIQ_PITCH_WARN", "5.5"))
 GATE_OFIQ_YAW_REJECT = float(os.getenv("GATE_OFIQ_YAW_REJECT", "8.0"))
 GATE_OFIQ_YAW_WARN = float(os.getenv("GATE_OFIQ_YAW_WARN", "5.0"))
 
+# Conditional 3D head-pose leveling before Gemini edit (fofr/expression-editor).
+POSE_FIX_ENABLED = os.getenv("POSE_FIX_ENABLED", "1").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+REPLICATE_POSE_MODEL = os.getenv(
+    "REPLICATE_POSE_MODEL", "fofr/expression-editor"
+).strip()
+REPLICATE_POSE_VERSION = os.getenv(
+    "REPLICATE_POSE_VERSION",
+    "949a601adf95ade48a3b34379e513a29f84b95c73a13fbb2478627f46f829f2c",
+).strip()
+POSE_FIX_PITCH_MIN_DEG = float(os.getenv("POSE_FIX_PITCH_MIN_DEG", "5.0"))
+POSE_FIX_YAW_MIN_DEG = float(os.getenv("POSE_FIX_YAW_MIN_DEG", "5.0"))
+POSE_FIX_MAX_CORRECTION_DEG = float(os.getenv("POSE_FIX_MAX_CORRECTION_DEG", "12.0"))
+POSE_FIX_TIMEOUT_SEC = float(os.getenv("POSE_FIX_TIMEOUT_SEC", "45.0"))
+
 # Vertical (upper↔lower face) luminance delta %, higher = more uneven.
 # OFIQ IlluminationUniformity is L/R cheeks only; Госуслуги still reject
 # top/bottom fill (20261216T162019Z_selfie / result 838152…: OFIQ 90 but
