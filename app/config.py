@@ -65,9 +65,11 @@ EDIT_ILLUM_SCALAR_MIN = float(os.getenv("EDIT_ILLUM_SCALAR_MIN", "68"))
 # Calibrated 2026-12-19 on 48 prod pairs:
 # |yaw| p50=1.68° / p90=3.62° / max=6.40°; |pitch| p50=4.02° / p75=7.64° / p90=11.33° / max=13.56°.
 # Gosuslugi-rejected anchor (20261219T030111Z_upload): pitch=+6.6° in / +5.8° out.
-GATE_OFIQ_PITCH_REJECT = float(os.getenv("GATE_OFIQ_PITCH_REJECT", "10.0"))
+# Reject thresholds raised 2026-12-21: borderline pose (yaw/pitch 8–15°) passes the gate
+# and is leveled by the post-Gemini LivePortrait pose fix (POSE_FIX_*_MIN_DEG=5°).
+GATE_OFIQ_PITCH_REJECT = float(os.getenv("GATE_OFIQ_PITCH_REJECT", "15.0"))
 GATE_OFIQ_PITCH_WARN = float(os.getenv("GATE_OFIQ_PITCH_WARN", "5.5"))
-GATE_OFIQ_YAW_REJECT = float(os.getenv("GATE_OFIQ_YAW_REJECT", "8.0"))
+GATE_OFIQ_YAW_REJECT = float(os.getenv("GATE_OFIQ_YAW_REJECT", "15.0"))
 GATE_OFIQ_YAW_WARN = float(os.getenv("GATE_OFIQ_YAW_WARN", "5.0"))
 
 # Conditional 3D head-pose leveling before Gemini edit (fofr/expression-editor).
