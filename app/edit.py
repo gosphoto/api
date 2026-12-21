@@ -67,36 +67,45 @@ def _pre_edit_roll_deskew(orig_jpg: bytes) -> tuple[bytes, np.ndarray | None, di
     return buf.tobytes(), aligned, meta
 
 
-def _pre_edit_pose_fix(
-    orig_jpg: bytes,
-    pre_bgr: np.ndarray | None,
-) -> tuple[bytes, np.ndarray | None, dict[str, Any]]:
-    """Level head pitch/yaw via Replicate LivePortrait when OFIQ exceeds ±5°. Fail-open."""
+def _pad_square_white(bgr: np.ndarray) -> np.ndarray:
+    """Pad BGR image with solid white to a square so LivePortrait crop_factor=2.5 never hits black edges."""
+    h, w = bgr.shape[:2]
+    side = max(h, w)
+    if h == side and w == side:
+        return bgr
+    canvas = np.full((side, side, 3), 255, dtype=np.uint8)
+    y0 = (side - h) // 2
+    x0 = (side - w) // 2
+    canvas[y0 : y0 + h, x0 : x0 + w] = bgr
+    return canvas
+
+
+def _post_edit_pose_fix(
+    out_bgr: np.ndarray,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Level head pitch/yaw via Replicate LivePortrait after Gemini when OFIQ exceeds ±5°. Fail-open."""
     meta: dict[str, Any] = {"applied": False}
     if not config.POSE_FIX_ENABLED:
         meta["reason"] = "disabled"
-        return orig_jpg, pre_bgr, meta
+        return out_bgr, meta
     if not config.REPLICATE_API_TOKEN:
         meta["reason"] = "no_token"
-        return orig_jpg, pre_bgr, meta
-    if pre_bgr is None:
-        meta["reason"] = "no_pre_bgr"
-        return orig_jpg, pre_bgr, meta
+        return out_bgr, meta
 
     try:
         from . import ofiq_quality
 
-        sig = ofiq_quality.quality_signals(pre_bgr) or {}
+        sig = ofiq_quality.quality_signals(out_bgr) or {}
         hp = sig.get("head_pose") or {}
         pitch = hp.get("pitch_deg")
         yaw = hp.get("yaw_deg")
     except Exception as e:
         meta["reason"] = f"ofiq_error:{e}"
-        return orig_jpg, pre_bgr, meta
+        return out_bgr, meta
 
     if pitch is None and yaw is None:
         meta["reason"] = "ofiq_unavailable"
-        return orig_jpg, pre_bgr, meta
+        return out_bgr, meta
 
     pitch_f = float(pitch or 0.0)
     yaw_f = float(yaw or 0.0)
@@ -107,22 +116,28 @@ def _pre_edit_pose_fix(
     need_yaw = abs(yaw_f) > float(config.POSE_FIX_YAW_MIN_DEG)
     if not need_pitch and not need_yaw:
         meta["reason"] = "within_tolerance"
-        return orig_jpg, pre_bgr, meta
+        return out_bgr, meta
 
     rot_pitch = -pitch_f if need_pitch else 0.0
     rot_yaw = -yaw_f if need_yaw else 0.0
+    padded = _pad_square_white(out_bgr)
+    ok, buf = cv2.imencode(".jpg", padded, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
+    if not ok:
+        meta["reason"] = "encode_failed"
+        return out_bgr, meta
     try:
         from .replicate_pose import fix_head_pose
 
         fixed_jpg, rep_meta = fix_head_pose(
-            orig_jpg,
+            buf.tobytes(),
             rotate_pitch=rot_pitch,
             rotate_yaw=rot_yaw,
+            crop_factor=2.5,
         )
         fixed_bgr = _bgr_from_edit_bytes(fixed_jpg)
         if fixed_bgr is None:
             meta["reason"] = "decode_fixed_failed"
-            return orig_jpg, pre_bgr, meta
+            return out_bgr, meta
         meta.update(rep_meta)
         meta["applied"] = True
         try:
@@ -134,18 +149,18 @@ def _pre_edit_pose_fix(
         except Exception:
             pass
         log.info(
-            "Pre-edit pose fix applied in_pitch=%.2f out_pitch=%s in_yaw=%.2f out_yaw=%s time=%ss",
+            "Post-edit pose fix applied in_pitch=%.2f out_pitch=%s in_yaw=%.2f out_yaw=%s time=%ss",
             pitch_f,
             meta.get("out_pitch_deg"),
             yaw_f,
             meta.get("out_yaw_deg"),
             meta.get("total_time"),
         )
-        return fixed_jpg, fixed_bgr, meta
+        return fixed_bgr, meta
     except Exception as e:
-        log.warning("Pre-edit pose fix failed (fail-open): %s", e)
+        log.warning("Post-edit pose fix failed (fail-open): %s", e)
         meta["reason"] = f"error:{e}"
-        return orig_jpg, pre_bgr, meta
+        return out_bgr, meta
 
 
 def _maybe_pose_face_protect(
@@ -256,8 +271,6 @@ def run_edit_riverflow(
     orig_jpg, pre_cutout = _pre_edit_replicate_cutout(orig_jpg)
     # Deskew roll before Gemini so it does not invent yaw while "fixing" tilt.
     orig_jpg, pre_bgr, deskew_meta = _pre_edit_roll_deskew(orig_jpg)
-    # Level head pitch/yaw (>5°) via LivePortrait before Gemini so Gosuslugi frontal check passes.
-    orig_jpg, pre_bgr, pose_fix_meta = _pre_edit_pose_fix(orig_jpg, pre_bgr)
     # Transient bytes for pair archive (main pops before meta.json).
     pre_cutout_jpeg = orig_jpg if pre_cutout.get("ok") else b""
 
@@ -293,6 +306,9 @@ def run_edit_riverflow(
     if pre_bgr is not None:
         out, pose_fallback = _maybe_pose_face_protect(pre_bgr, out)
         pose_fallback["crown_gap_ratio"] = round(float(crown.gap_ratio), 3)
+
+    # Level head pitch/yaw (>5°) via LivePortrait AFTER Gemini so Gemini never redraws hair from 512x512.
+    out, pose_fix_meta = _post_edit_pose_fix(out)
 
     bg_mode = config.RIVERFLOW_BG_MODE or "solid"
     cutout = "riverflow" if "riverflow" in use_model.lower() else "openrouter_edit"
