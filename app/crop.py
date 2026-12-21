@@ -386,6 +386,7 @@ def run_crop_stage(
             out_h=out_h,
             dpi_target=dpi_target,
         )
+        cropped = _apply_output_contrast(cropped)
         metrics = {
             "fallback": True,
             "errors": errors[:4],
@@ -394,6 +395,7 @@ def run_crop_stage(
             "width": out_w,
             "height": out_h,
             "post_crop_cleanup": cleanup_meta,
+            "output_contrast_boost": config.OUTPUT_CONTRAST_BOOST,
         }
         return cropped, metrics, comp
 
@@ -405,15 +407,31 @@ def run_crop_stage(
         out_h=out_h,
         dpi_target=dpi_target,
     )
+    cropped = _apply_output_contrast(cropped)
     if errors:
         metrics["skipped_errors"] = errors[:3]
     metrics["baldness"] = bald
     metrics["dpi"] = dpi_target
     metrics["post_crop_cleanup"] = cleanup_meta
+    metrics["output_contrast_boost"] = config.OUTPUT_CONTRAST_BOOST
     # EXPERIMENT 2026-09-02 — see config.FACE_SIZE_EXPERIMENT
     metrics["face_size_experiment"] = config.FACE_SIZE_EXPERIMENT
     metrics["face_ratio_aim"] = config.crop_face_ratio_aim()
     return cropped, metrics, comp
+
+
+def _apply_output_contrast(bgr: np.ndarray) -> np.ndarray:
+    """Apply configured global contrast boost (no-op when ~1.0)."""
+    factor = float(config.OUTPUT_CONTRAST_BOOST)
+    if abs(factor - 1.0) < 1e-6:
+        return bgr
+    from PIL import Image
+
+    from .brightness import apply_contrast
+
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    enhanced = apply_contrast(Image.fromarray(rgb), factor)
+    return cv2.cvtColor(np.asarray(enhanced, dtype=np.uint8), cv2.COLOR_RGB2BGR)
 
 
 def encode_jpeg(

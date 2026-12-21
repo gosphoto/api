@@ -283,6 +283,9 @@ FACE_SIZE_EXPERIMENT = float(os.getenv("FACE_SIZE_EXPERIMENT", "1.0"))
 FACE_RATIO_MIN = float(os.getenv("FACE_RATIO_MIN", "0.63"))
 FACE_RATIO_MAX = float(os.getenv("FACE_RATIO_MAX", "0.80"))
 
+# Global output contrast boost applied to all cropped photos (+10% by default).
+OUTPUT_CONTRAST_BOOST = float(os.getenv("OUTPUT_CONTRAST_BOOST", "1.10"))
+
 
 def crop_face_ratio_aim() -> float:
     """Head ratio the crop actually aims at (PASSPORT_FACE_RATIO × experiment)."""
