@@ -279,7 +279,7 @@ PASSPORT_FACE_RATIO = float(os.getenv("PASSPORT_FACE_RATIO", "0.75"))
 # top_margin=0.10) → 0.75 × 0.953 ≈ 0.715.
 # One knob — do not scatter multipliers elsewhere. Override via env if needed.
 # ---------------------------------------------------------------------------
-FACE_SIZE_EXPERIMENT = float(os.getenv("FACE_SIZE_EXPERIMENT", "1.03"))
+FACE_SIZE_EXPERIMENT = float(os.getenv("FACE_SIZE_EXPERIMENT", "1.0"))
 FACE_RATIO_MIN = float(os.getenv("FACE_RATIO_MIN", "0.63"))
 FACE_RATIO_MAX = float(os.getenv("FACE_RATIO_MAX", "0.80"))
 
