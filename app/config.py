@@ -283,6 +283,17 @@ FACE_SIZE_EXPERIMENT = float(os.getenv("FACE_SIZE_EXPERIMENT", "1.0"))
 FACE_RATIO_MIN = float(os.getenv("FACE_RATIO_MIN", "0.63"))
 FACE_RATIO_MAX = float(os.getenv("FACE_RATIO_MAX", "0.80"))
 
+# Restore face contrast flattened by the edit stage (Gosuslugi "edited" detector).
+# factor = face_std(in) / face_std(edit), applied only when > MIN_RATIO, capped at MAX.
+CONTRAST_MATCH_ENABLED = os.getenv("CONTRAST_MATCH_ENABLED", "1").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+CONTRAST_MATCH_MIN_RATIO = float(os.getenv("CONTRAST_MATCH_MIN_RATIO", "1.03"))
+CONTRAST_MATCH_MAX = float(os.getenv("CONTRAST_MATCH_MAX", "1.25"))
+
 
 def crop_face_ratio_aim() -> float:
     """Head ratio the crop actually aims at (PASSPORT_FACE_RATIO × experiment)."""

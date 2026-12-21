@@ -17,6 +17,8 @@ from PIL import Image
 
 from . import config
 from . import results
+from .contrast_match import match_face_contrast
+from .gate import _decode_image
 from .brightness import (
     DEFAULT_BRIGHTNESS,
     DEFAULT_CONTRAST,
@@ -117,6 +119,11 @@ def promote_paid_from_edit_gemini(result_id: str, meta: dict) -> bool:
     if bgr is None:
         log.warning("Paid promote decode failed id=%s", result_id)
         return False
+    contrast_meta: dict = {"enabled": False, "factor": 1.0, "reason": "no_original"}
+    source_bytes = load_source_bytes(meta)
+    original_bgr = _decode_image(source_bytes) if source_bytes else None
+    if original_bgr is not None:
+        bgr, contrast_meta = match_face_contrast(bgr, original_bgr)
     preset = config.resolve_doc_preset(meta.get("doc_type"))
     out_w = int(preset["width"])
     out_h = int(preset["height"])
@@ -126,6 +133,7 @@ def promote_paid_from_edit_gemini(result_id: str, meta: dict) -> bool:
         cropped, crop_metrics, compliance = run_crop_stage(
             bgr, width=out_w, height=out_h, dpi=dpi
         )
+        crop_metrics = {**crop_metrics, "contrast_match": contrast_meta}
         # Neutral (pre-brightness) passport frame: source for later slider rebakes.
         base_jpeg = encode_jpeg(cropped, max_bytes=jpeg_max, dpi=dpi)
         try:

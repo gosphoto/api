@@ -33,6 +33,7 @@ from .brightness import (
     parse_contrast,
     parse_saturation,
 )
+from .contrast_match import match_face_contrast
 from .crop import encode_jpeg, run_crop_stage
 from .clothing import (
     DEFAULT_CLOTHING,
@@ -669,6 +670,14 @@ def _edit_lighting_error(data: bytes, e: _LightingReject) -> dict:
     }
 
 
+def _apply_contrast_match(edited, original_data: bytes):
+    """Lift face contrast flattened by the edit toward the original upload."""
+    original = _decode_image(original_data)
+    if original is None:
+        return edited, {"enabled": False, "factor": 1.0, "reason": "no_original"}
+    return match_face_contrast(edited, original)
+
+
 def _run_passport_stages(
     data: bytes,
     *,
@@ -748,10 +757,12 @@ def _run_passport_stages(
         )
         edited_jpeg = b""
 
+    edited, contrast_meta = _apply_contrast_match(edited, data)
     try:
         cropped, crop_metrics, compliance = run_crop_stage(
             edited, width=out_w, height=out_h, dpi=dpi
         )
+        crop_metrics = {**crop_metrics, "contrast_match": contrast_meta}
     except Exception as e:
         log.exception("Crop stage failed")
         return {"ok": False, "stage": "crop", "message": f"Crop failed: {e}"}
@@ -946,10 +957,12 @@ def _run_preview_stages(
         )
         edited_jpeg = b""
 
+    edited, contrast_meta = _apply_contrast_match(edited, data)
     try:
         cropped, crop_metrics, compliance = run_crop_stage(
             edited, width=out_w, height=out_h, dpi=dpi
         )
+        crop_metrics = {**crop_metrics, "contrast_match": contrast_meta}
     except Exception as e:
         log.exception("Preview crop failed")
         return {"ok": False, "stage": "crop", "message": f"Crop failed: {e}"}
