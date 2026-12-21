@@ -78,11 +78,28 @@ def fix_head_pose(
 
     t0 = time.monotonic()
     with httpx.Client(timeout=timeout) as client:
-        resp = client.post(
-            _PREDICTIONS_URL,
-            headers=_headers(prefer_wait=min(60, int(timeout))),
-            json=payload,
-        )
+        resp: httpx.Response | None = None
+        for attempt in range(3):
+            resp = client.post(
+                _PREDICTIONS_URL,
+                headers=_headers(prefer_wait=min(60, int(timeout))),
+                json=payload,
+            )
+            if resp.status_code == 429 and attempt < 2:
+                retry_after = 10.0
+                try:
+                    body_j = resp.json()
+                    if isinstance(body_j, dict) and body_j.get("retry_after"):
+                        retry_after = float(body_j["retry_after"])
+                except Exception:
+                    pass
+                wait_s = min(max(retry_after, 1.0), 15.0)
+                if time.monotonic() - t0 + wait_s < timeout:
+                    log.info("Replicate pose 429; sleeping %.1fs before retry", wait_s)
+                    time.sleep(wait_s)
+                    continue
+            break
+        assert resp is not None
         if resp.status_code >= 400:
             raise ReplicatePoseError(
                 f"Replicate pose HTTP {resp.status_code}",
