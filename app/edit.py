@@ -140,6 +140,7 @@ def _post_edit_pose_fix(
             return out_bgr, meta
         meta.update(rep_meta)
         meta["applied"] = True
+        meta["_post_pose_jpeg"] = fixed_jpg
         try:
             out_hp = (ofiq_quality.quality_signals(fixed_bgr) or {}).get("head_pose") or {}
             if out_hp.get("pitch_deg") is not None:
@@ -346,6 +347,9 @@ def run_edit_riverflow(
     }
     if pre_cutout_jpeg:
         meta_out["_pre_cutout_jpeg"] = pre_cutout_jpeg
+    post_pose_jpeg = pose_fix_meta.pop("_post_pose_jpeg", b"")
+    if post_pose_jpeg:
+        meta_out["_post_pose_jpeg"] = post_pose_jpeg
     return out, meta_out
 
 

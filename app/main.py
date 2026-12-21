@@ -54,6 +54,7 @@ from .openrouter import OpenRouterError
 from .readiness import assess_readiness
 from .pairs import (
     EDIT_GEMINI,
+    EDIT_LIVEPORTRAIT,
     EDIT_REPLICATE,
     OUT_GEMINI,
     PREVIEW_DIGITAL,
@@ -1135,6 +1136,18 @@ def _run_process_pipeline(
         )
     else:
         log.warning("Process missing Gemini pre-crop jpeg; pair will have no edit_gemini")
+    liveportrait_jpeg = b""
+    if isinstance(edit_meta, dict):
+        raw_lp = edit_meta.pop("_post_pose_jpeg", b"")
+        if isinstance(raw_lp, (bytes, bytearray)):
+            liveportrait_jpeg = bytes(raw_lp)
+    if liveportrait_jpeg:
+        archive[EDIT_LIVEPORTRAIT] = liveportrait_jpeg
+        log.info(
+            "Process will archive post-liveportrait file=%s bytes=%s",
+            EDIT_LIVEPORTRAIT,
+            len(liveportrait_jpeg),
+        )
     # Cropped Gemini frame (card preview) — also kept as out.jpg for compat.
     if preview_digital:
         archive[OUT_GEMINI] = preview_digital

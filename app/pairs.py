@@ -21,6 +21,7 @@ _SAFE = re.compile(r"[^a-zA-Z0-9._-]+")
 EDIT_GEMINI = "edit_gemini.jpg"
 EDIT_RIVERFLOW = "edit_riverflow.jpg"
 EDIT_REPLICATE = "edit_replicate.jpg"
+EDIT_LIVEPORTRAIT = "edit_liveportrait.jpg"
 OUT_GEMINI = "out_gemini.jpg"
 OUT_RIVERFLOW = "out_riverflow.jpg"
 PRINT = "print.jpg"
@@ -29,12 +30,14 @@ PREVIEW_PRINT = "preview_print.jpg"
 
 # Side files archived next to in.*/out.jpg
 # edit_replicate = Replicate bg-remover on white, before Gemini/Riverflow.
+# edit_liveportrait = LivePortrait (fofr/expression-editor) pose-fixed frame, after Gemini.
 # print.jpg = full 10×15 sheet @300dpi; preview_* = page screen previews.
 ARCHIVE_FILES = frozenset(
     {
         EDIT_GEMINI,
         EDIT_RIVERFLOW,
         EDIT_REPLICATE,
+        EDIT_LIVEPORTRAIT,
         OUT_GEMINI,
         OUT_RIVERFLOW,
         PRINT,
