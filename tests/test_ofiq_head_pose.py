@@ -124,12 +124,12 @@ def test_extreme_yaw_is_rejected(monkeypatch):
 
 
 @pytest.mark.usefixtures("_pose_gate_env")
-def test_borderline_pitch_warns_but_passes(monkeypatch):
+def test_borderline_pitch_passes_without_warning(monkeypatch):
     _mock_pose(monkeypatch, yaw_deg=0.8, pitch_deg=6.6)
     gate = _gate()
     assert gate.ok is True
-    assert "pose_borderline" in (gate.warnings or [])
-    assert WARNING_MESSAGES["pose_borderline"] in (gate.warning_message or "")
+    assert "pose_borderline" not in (gate.warnings or [])
+    assert WARNING_MESSAGES["pose_borderline"] not in (gate.warning_message or "")
     assert gate.metrics["ofiq_pose"]["pitch_deg"] == 6.6
 
 

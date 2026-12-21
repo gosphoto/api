@@ -20,7 +20,6 @@ from . import ofiq_quality
 from . import vertical_illum
 from .gate_warnings import (
     soft_warning_for_face_blur,
-    soft_warning_for_head_pose,
     soft_warning_for_illumination,
     soft_warning_for_vertical_illumination,
     soft_warnings_for_face_height,
@@ -668,17 +667,6 @@ def validate_image(data: bytes) -> GateResult:
                 f"{warning_message}\n\n{blur_message}"
                 if warning_message
                 else blur_message
-            )
-    pose_warnings, pose_message = soft_warning_for_head_pose(
-        ofiq_pitch, ofiq_yaw
-    )
-    if pose_warnings:
-        warnings = warnings + pose_warnings
-        if pose_message:
-            warning_message = (
-                f"{warning_message}\n\n{pose_message}"
-                if warning_message
-                else pose_message
             )
     return GateResult(
         True,
