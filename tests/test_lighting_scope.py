@@ -76,16 +76,6 @@ def test_scope_photo_matches_expected_verdict(entry: dict):
                 f"{entry['file']}: up_lo {delta} should pass warning-free "
                 f"(< {config.GATE_VERT_ILLUM_WARN})"
             )
-        if expected_edit == "fail":
-            assert delta >= config.EDIT_VERT_ILLUM_MAX, (
-                f"{entry['file']}: up_lo {delta} should fail post-edit "
-                f"(>= {config.EDIT_VERT_ILLUM_MAX})"
-            )
-        elif expected_edit == "pass":
-            assert delta < config.EDIT_VERT_ILLUM_MAX, (
-                f"{entry['file']}: up_lo {delta} should pass post-edit "
-                f"(< {config.EDIT_VERT_ILLUM_MAX})"
-            )
         return
 
     illum = ofiq_quality.illumination_scalar(bgr)
@@ -101,17 +91,6 @@ def test_scope_photo_matches_expected_verdict(entry: dict):
         assert scalar >= config.GATE_ILLUM_SCALAR_WARN, (
             f"{entry['file']}: scalar {scalar} should pass warning-free "
             f"(>= {config.GATE_ILLUM_SCALAR_WARN})"
-        )
-
-    if expected_edit == "fail":
-        assert scalar < config.EDIT_ILLUM_SCALAR_MIN, (
-            f"{entry['file']}: scalar {scalar} should fail post-edit "
-            f"(< {config.EDIT_ILLUM_SCALAR_MIN})"
-        )
-    elif expected_edit == "pass":
-        assert scalar >= config.EDIT_ILLUM_SCALAR_MIN, (
-            f"{entry['file']}: scalar {scalar} should pass post-edit "
-            f"(>= {config.EDIT_ILLUM_SCALAR_MIN})"
         )
 
     if "scalar" in entry:

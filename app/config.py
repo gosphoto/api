@@ -58,7 +58,6 @@ OFIQ_ENABLED = os.getenv("OFIQ_ENABLED", "1").strip().lower() in (
 )
 GATE_ILLUM_SCALAR_REJECT = float(os.getenv("GATE_ILLUM_SCALAR_REJECT", "40.5"))
 GATE_ILLUM_SCALAR_WARN = float(os.getenv("GATE_ILLUM_SCALAR_WARN", "58.5"))
-EDIT_ILLUM_SCALAR_MIN = float(os.getenv("EDIT_ILLUM_SCALAR_MIN", "61.2"))
 
 # OFIQ HeadPoseYaw / HeadPosePitch (ISO/IEC 29794-5:2025, 3DDFA-V2 CNN, degrees).
 # ICAO Doc 9303 passport tolerance is ±5° for yaw & pitch (2D crop fixes roll only).
@@ -100,7 +99,6 @@ POSE_FIX_TIMEOUT_SEC = float(os.getenv("POSE_FIX_TIMEOUT_SEC", "45.0"))
 # EDIT_MAX=15 matches reject (edited digital stayed ~21).
 GATE_VERT_ILLUM_REJECT = float(os.getenv("GATE_VERT_ILLUM_REJECT", "16.5"))
 GATE_VERT_ILLUM_WARN = float(os.getenv("GATE_VERT_ILLUM_WARN", "11.0"))
-EDIT_VERT_ILLUM_MAX = float(os.getenv("EDIT_VERT_ILLUM_MAX", "16.5"))
 
 CORS_ORIGINS = [
     o.strip()

@@ -51,30 +51,3 @@ def test_flat_face_reports_near_zero_delta():
 def test_none_without_landmarks():
     assert vertical_illumination_delta(_flat_bgr(), None) is None
     assert vertical_illumination_delta(_flat_bgr(), []) is None
-
-
-def test_post_edit_vertical_fail_raises(monkeypatch):
-    from app import config
-    from app import main as main_mod
-
-    monkeypatch.setattr(config, "EDIT_ILLUM_SCALAR_MIN", 68.0)
-    monkeypatch.setattr(config, "EDIT_VERT_ILLUM_MAX", 15.0)
-    monkeypatch.setattr(
-        main_mod.ofiq_quality,
-        "illumination_scalar",
-        lambda bgr: {"scalar": 90.0, "raw": 0.7},
-    )
-    bad = {
-        "delta_pct": 18.9,
-        "upper_L": 180.0,
-        "lower_L": 120.0,
-    }
-    monkeypatch.setattr(main_mod, "_vertical_meta_from_bgr", lambda bgr: bad)
-    with pytest.raises(main_mod._LightingReject) as exc:
-        main_mod._ensure_edit_lighting(
-            _flat_bgr(64),
-            {"stage": "edit"},
-            lambda: (_flat_bgr(32), {"stage": "edit"}),
-        )
-    assert exc.value.vertical is not None
-    assert exc.value.vertical["delta_pct"] == 18.9

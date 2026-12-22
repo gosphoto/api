@@ -20,7 +20,6 @@ from . import doc_metrics as doc_metrics_mod
 from . import feedback as feedback_mod
 from . import ofiq_quality
 from . import payments as payments_mod
-from . import vertical_illum
 from . import progress_events as progress_events_mod
 from . import result_email as result_email_mod
 from . import torso as torso_mod
@@ -42,7 +41,6 @@ from .clothing import (
 from .edit import run_edit_stage, run_preview_edit, run_resume_suit_edit
 from . import face_parse as face_parse_mod
 from .gate import (
-    _analyze_bgr,
     _decode_image,
     _resize_max_side,
     prepare_upload,
@@ -543,132 +541,6 @@ async def crop_only(file: UploadFile = File(...), format: str = "json"):
     )
 
 
-_EDIT_UNEVEN_LIGHTING_MESSAGE = (
-    "Не удалось выровнять освещение — загрузите другое фото, снятое лицом к свету"
-)
-
-
-class _LightingReject(Exception):
-    """Post-edit L/R or vertical lighting still bad after one retry."""
-
-    def __init__(
-        self,
-        scalar: float | None,
-        raw: float | None,
-        *,
-        vertical: dict | None = None,
-    ):
-        super().__init__(
-            f"illumination scalar={scalar} raw={raw} vertical={vertical}"
-        )
-        self.scalar = scalar
-        self.raw = raw
-        self.vertical = vertical
-
-
-def _vertical_meta_from_bgr(bgr) -> dict[str, float] | None:
-    """Upper↔lower delta on edited frame; None = no opinion."""
-    if bgr is None:
-        return None
-    try:
-        *_rest, landmarks = _analyze_bgr(bgr)
-    except Exception as e:
-        log.info("Post-edit vertical landmarks skipped: %s", e)
-        return None
-    return vertical_illum.vertical_illumination_delta(bgr, landmarks)
-
-
-def _record_lighting_meta(
-    meta: dict, illum: dict | None, vert: dict | None
-) -> None:
-    if illum is not None:
-        meta["ofiq_illumination"] = {
-            "scalar": round(illum["scalar"], 1),
-            "raw": round(illum["raw"], 4),
-        }
-    if vert is not None:
-        meta["vertical_illumination"] = {
-            "delta_pct": round(vert["delta_pct"], 1),
-            "upper_L": round(vert["upper_L"], 1),
-            "lower_L": round(vert["lower_L"], 1),
-        }
-
-
-def _edit_lighting_ok(illum: dict | None, vert: dict | None) -> bool:
-    """None signals never fail; confirmed bad OFIQ or vertical fails."""
-    if illum is not None and illum["scalar"] < config.EDIT_ILLUM_SCALAR_MIN:
-        return False
-    if vert is not None and vert["delta_pct"] >= config.EDIT_VERT_ILLUM_MAX:
-        return False
-    return True
-
-
-def _ensure_edit_lighting(edited, edit_meta: dict, retry_edit):
-    """OFIQ L/R + vertical illumination on edited BGR; one edit retry.
-
-    retry_edit() reruns the same edit stage for the same input and returns
-    (edited, edit_meta). "No signal" (None) never blocks; a provider error
-    inside the retry keeps the first result (user must not pay for our
-    provider flake). Raises _LightingReject only on a confirmed repeat fail.
-    """
-    illum = ofiq_quality.illumination_scalar(edited)
-    vert = _vertical_meta_from_bgr(edited)
-    _record_lighting_meta(edit_meta, illum, vert)
-    if _edit_lighting_ok(illum, vert):
-        return edited, edit_meta
-    log.warning(
-        "Post-edit lighting fail: ofiq=%s vert=%s — retrying edit once",
-        None if illum is None else round(illum["scalar"], 1),
-        None if vert is None else round(vert["delta_pct"], 1),
-    )
-    try:
-        edited2, meta2 = retry_edit()
-    except Exception as e:
-        log.warning("Lighting retry edit failed (keeping first result): %s", e)
-        edit_meta["lighting_retry_error"] = str(e)[:200]
-        return edited, edit_meta
-    illum2 = ofiq_quality.illumination_scalar(edited2)
-    vert2 = _vertical_meta_from_bgr(edited2)
-    _record_lighting_meta(meta2, illum2, vert2)
-    meta2["lighting_retry"] = True
-    if not _edit_lighting_ok(illum2, vert2):
-        raise _LightingReject(
-            None if illum2 is None else illum2["scalar"],
-            None if illum2 is None else illum2["raw"],
-            vertical=vert2,
-        )
-    return edited2, meta2
-
-
-def _edit_lighting_error(data: bytes, e: _LightingReject) -> dict:
-    """Reject before the paywall + persist to rejecteds for review."""
-    metrics: dict = {
-        "ofiq_illumination": {
-            "scalar": round(e.scalar, 1) if e.scalar is not None else None,
-            "raw": round(e.raw, 4) if e.raw is not None else None,
-        }
-    }
-    if e.vertical is not None:
-        metrics["vertical_illumination"] = {
-            "delta_pct": round(e.vertical["delta_pct"], 1),
-            "upper_L": round(e.vertical["upper_L"], 1),
-            "lower_L": round(e.vertical["lower_L"], 1),
-        }
-    save_rejected(
-        data,
-        reason="edit_uneven_lighting",
-        message=_EDIT_UNEVEN_LIGHTING_MESSAGE,
-        metrics=metrics,
-    )
-    return {
-        "ok": False,
-        "stage": "edit",
-        "reason": "uneven_lighting",
-        "message": _EDIT_UNEVEN_LIGHTING_MESSAGE,
-        "metrics": metrics,
-    }
-
-
 def _run_passport_stages(
     data: bytes,
     *,
@@ -714,22 +586,6 @@ def _run_passport_stages(
     except Exception as e:
         log.exception("Edit stage failed")
         return {"ok": False, "stage": "edit", "message": f"Edit failed: {e}"}
-
-    try:
-        if edit_model:
-            edited, edit_meta = _ensure_edit_lighting(
-                edited,
-                edit_meta,
-                lambda: run_edit_stage(
-                    data, mime=mime, model=edit_model, allow_fallback=False
-                ),
-            )
-        else:
-            edited, edit_meta = _ensure_edit_lighting(
-                edited, edit_meta, lambda: run_edit_stage(data, mime=mime)
-            )
-    except _LightingReject as e:
-        return _edit_lighting_error(data, e)
 
     try:
         edited_jpeg = encode_pre_crop_jpeg(edited)
@@ -921,13 +777,6 @@ def _run_preview_stages(
     except Exception as e:
         log.exception("Preview edit failed")
         return {"ok": False, "stage": "edit", "message": f"Edit failed: {e}"}
-
-    try:
-        edited, edit_meta = _ensure_edit_lighting(
-            edited, edit_meta, _edit_once
-        )
-    except _LightingReject as e:
-        return _edit_lighting_error(data, e)
 
     try:
         edited_jpeg = encode_pre_crop_jpeg(edited)
