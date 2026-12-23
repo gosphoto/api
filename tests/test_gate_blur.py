@@ -143,3 +143,18 @@ def test_face_blur_pass_clean(monkeypatch):
     assert gate.ok is True
     assert "blur_soft" not in (gate.warnings or [])
     assert gate.metrics.get("face_blur") == 150.0
+
+
+def test_face_blur_disabled_when_zero(monkeypatch):
+    assert FIXTURE.is_file()
+    monkeypatch.setattr(config, "GATE_FACE_BLUR_REJECT", 0.0)
+    monkeypatch.setattr(config, "GATE_FACE_BLUR_WARN", 0.0)
+    monkeypatch.setattr(
+        "app.gate._face_blur_score",
+        lambda bgr, landmarks: 40.0,
+    )
+    gate = validate_image(FIXTURE.read_bytes())
+    assert gate.ok is True
+    assert gate.reason is None
+    assert "blur_soft" not in (gate.warnings or [])
+    assert gate.metrics.get("face_blur") == 40.0

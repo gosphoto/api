@@ -21,13 +21,12 @@ MAX_ROLL_DEG = float(os.getenv("GATE_MAX_ROLL_DEG", "28"))
 # that look OK far away but mushy up close are gated by FACE_BLUR_* instead.
 MIN_BLUR_VARIANCE = float(os.getenv("GATE_MIN_BLUR_VARIANCE", "10"))
 
-# Face-mesh hull Laplacian after resize to 256px height. Calibrated 2026-12-16
-# on ~400 prod pairs + 150 paid: population p10≈41 / p25≈76 / p50≈134;
-# anchor soft IMG_2582 (20261216T145231Z) face_blur≈50.6; paid p10≈50.6.
-# REJECT=51 catches the soft-in-close band (~10% of historical paid were as
-# soft — same Gosuslugi risk). WARN=80 ≈ population p25 soft advisory.
-GATE_FACE_BLUR_REJECT = float(os.getenv("GATE_FACE_BLUR_REJECT", "51"))
-GATE_FACE_BLUR_WARN = float(os.getenv("GATE_FACE_BLUR_WARN", "80"))
+# Face-mesh hull Laplacian after resize to 256px height.
+# Disabled 2026-12-23 (0 = off): see docs/face-blur-gate-disabled.md —
+# Laplacian variance on smooth skin/phone denoise rejects usable selfies
+# (e.g. 20261223T004126Z_blur_selfie face_blur=46.5). Metric is still recorded.
+GATE_FACE_BLUR_REJECT = float(os.getenv("GATE_FACE_BLUR_REJECT", "0"))
+GATE_FACE_BLUR_WARN = float(os.getenv("GATE_FACE_BLUR_WARN", "0"))
 
 # Soft warning (does not fail gate): forehead→chin height as a fraction of
 # frame height. Calibrated on prod pairs (2026-11): Roman close selfie

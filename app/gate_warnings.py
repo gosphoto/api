@@ -95,6 +95,8 @@ def soft_warning_for_face_blur(
     limit = (
         config.GATE_FACE_BLUR_WARN if threshold is None else float(threshold)
     )
+    if limit <= 0:
+        return [], None
     if float(face_blur) < limit:
         return (
             ["blur_soft"],

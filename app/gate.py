@@ -540,7 +540,11 @@ def validate_image(data: bytes) -> GateResult:
             bisenet_overlay_png=bisenet_overlay,
             bisenet_mask_png=bisenet_mask,
         )
-    if face_blur is not None and face_blur < config.GATE_FACE_BLUR_REJECT:
+    if (
+        config.GATE_FACE_BLUR_REJECT > 0
+        and face_blur is not None
+        and face_blur < config.GATE_FACE_BLUR_REJECT
+    ):
         metrics["blur_low"] = True
         return GateResult(
             False,
