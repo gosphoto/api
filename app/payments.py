@@ -264,13 +264,27 @@ def resume_price_rub() -> int:
     return max(0, config.RESUME_PRICE_KOPECKS) // 100
 
 
-def create_checkout(result_id: str) -> dict[str, Any]:
+def _save_utm_to_result_meta(result_id: str, utm: dict[str, str] | None) -> None:
+    if not utm:
+        return
+    try:
+        meta = results.load_meta(result_id)
+        if not meta or meta.get("utm"):
+            return
+        meta["utm"] = dict(utm)
+        results.save_meta(result_id, meta)
+    except Exception:
+        pass
+
+
+def create_checkout(result_id: str, *, utm: dict[str, str] | None = None) -> dict[str, Any]:
     """Create Tochka payment for passport unlock (or free-unlock)."""
     if not results.is_valid_result_id(result_id):
         raise ValueError("invalid result id")
     meta = results.load_meta(result_id)
     if not meta:
         raise FileNotFoundError("result not found")
+    _save_utm_to_result_meta(result_id, utm)
 
     sync_pending_for_result(result_id)
     if results.is_paid(result_id) or config.FREE_DOWNLOAD_UNLOCK:
@@ -375,6 +389,7 @@ def create_checkout(result_id: str) -> dict[str, Any]:
         "payment_url": tochka.payment_url,
         "created_at": ts,
         "paid_at": None,
+        **({"utm": dict(utm)} if utm else {}),
     }
     _write_payment(record)
     _pay_log(
@@ -399,7 +414,7 @@ def create_checkout(result_id: str) -> dict[str, Any]:
     }
 
 
-def create_checkout_resume(result_id: str) -> dict[str, Any]:
+def create_checkout_resume(result_id: str, *, utm: dict[str, str] | None = None) -> dict[str, Any]:
     """Create Tochka payment for resume-suit unlock (300 ₽)."""
     if not results.is_valid_result_id(result_id):
         raise ValueError("invalid result id")
@@ -408,6 +423,7 @@ def create_checkout_resume(result_id: str) -> dict[str, Any]:
         raise FileNotFoundError("result not found")
     if not meta.get("resume_offer"):
         raise ValueError("resume offer not available")
+    _save_utm_to_result_meta(result_id, utm)
 
     sync_pending_for_result(result_id)
     if results.is_paid_resume(result_id) or config.FREE_DOWNLOAD_UNLOCK:
@@ -512,6 +528,7 @@ def create_checkout_resume(result_id: str) -> dict[str, Any]:
         "payment_url": tochka.payment_url,
         "created_at": ts,
         "paid_at": None,
+        **({"utm": dict(utm)} if utm else {}),
     }
     _write_payment(record)
     _pay_log(
