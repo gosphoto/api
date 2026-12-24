@@ -71,12 +71,11 @@ def test_color_photos_are_accepted(name: str):
     assert gate.reason is None
 
 
-def test_color_4_passes_chroma_but_hair_covers_cheek_and_brow():
+def test_color_4_passes_chroma_and_hair_on_cheek_is_not_rejected():
     gate = validate_image(_load("color_4.jpg"))
     assert gate.metrics["face_chroma_p90"] > 0
-    assert not gate.ok
-    assert gate.reason == "hair_on_cheek"
-    assert "скул" in gate.message and "бров" in gate.message
+    assert gate.ok is True
+    assert gate.reason is None
     assert gate.metrics["bangs"]["bangs_on_brows"] is False
     assert gate.metrics["bangs"]["hair_on_cheek"] is True
     assert gate.bisenet_mask_png and gate.bisenet_overlay_png

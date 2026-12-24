@@ -481,16 +481,11 @@ def validate_image(data: bytes) -> GateResult:
         bisenet_overlay = bangs_scores.pop("bisenet_overlay_png", None)
         bisenet_mask = bangs_scores.pop("bisenet_mask_png", None)
         metrics["bangs"] = bangs_scores
-        hair_reason = None
         if bangs_scores.get("bangs_on_brows"):
-            hair_reason = "bangs_on_brows"
-        elif bangs_scores.get("hair_on_cheek"):
-            hair_reason = "hair_on_cheek"
-        if hair_reason:
             return GateResult(
                 False,
-                hair_reason,
-                _MESSAGES[hair_reason],
+                "bangs_on_brows",
+                _MESSAGES["bangs_on_brows"],
                 1,
                 metrics,
                 bisenet_overlay_png=bisenet_overlay,
