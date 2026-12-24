@@ -310,6 +310,50 @@ def _face_crop_box(
     return (x0, y0, x1, y1)
 
 
+def _skin_lr_illumination(
+    bgr: np.ndarray, mask: np.ndarray, landmarks
+) -> dict[str, float] | None:
+    """Left vs right cheek LAB L* delta % inside BiSeNet CLASS_SKIN mask."""
+    if landmarks is None or len(landmarks) < 468 or mask is None or mask.size == 0:
+        return None
+    h, w = mask.shape[:2]
+    if bgr.shape[0] != h or bgr.shape[1] != w:
+        return None
+    pts = np.array([(lm.x * w, lm.y * h) for lm in landmarks], dtype=np.float32)
+    if not np.isfinite(pts).all():
+        return None
+    fx0, fx1 = float(pts[:, 0].min()), float(pts[:, 0].max())
+    fy0, fy1 = float(pts[:, 1].min()), float(pts[:, 1].max())
+    fw, fh = fx1 - fx0, fy1 - fy0
+    if fw < 8.0 or fh < 8.0:
+        return None
+    mid_x = float(pts[168, 0])
+    yy, xx = np.mgrid[0:h, 0:w]
+    band = (
+        (yy >= fy0 + 0.40 * fh)
+        & (yy <= fy0 + 0.80 * fh)
+        & (xx >= fx0 + 0.10 * fw)
+        & (xx <= fx1 - 0.10 * fw)
+    )
+    skin = mask == fp.CLASS_SKIN
+    left = skin & band & (xx < mid_x)
+    right = skin & band & (xx >= mid_x)
+    if int(left.sum()) < 200 or int(right.sum()) < 200:
+        return None
+    L = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)[..., 0].astype(np.float32) * (100.0 / 255.0)
+    left_l = float(L[left].mean())
+    right_l = float(L[right].mean())
+    mean_l = (left_l + right_l) / 2.0
+    if mean_l <= 1e-6:
+        return None
+    delta_pct = abs(left_l - right_l) / mean_l * 100.0
+    return {
+        "delta_pct": round(delta_pct, 1),
+        "left_L": round(left_l, 1),
+        "right_L": round(right_l, 1),
+    }
+
+
 def bangs_on_brows_score(
     bgr: np.ndarray,
     landmarks=None,
@@ -354,6 +398,9 @@ def bangs_on_brows_score(
     sides = _side_strands(artifacts["mask"], side_landmarks)
     scores["side_strands"] = sides
     scores["hair_on_cheek"] = any(side["hit"] for side in sides.values())
+    scores["skin_lr_illumination"] = _skin_lr_illumination(
+        parse_bgr, artifacts["mask"], side_landmarks
+    )
     scores["pix"] = int(scores.get("hair_pix") or 0)
     scores["bisenet_overlay_png"] = artifacts["overlay_png"]
     scores["bisenet_mask_png"] = artifacts["mask_png"]

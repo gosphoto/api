@@ -633,6 +633,23 @@ def validate_image(data: bytes) -> GateResult:
                     bisenet_mask_png=bisenet_mask,
                 )
 
+    skin_lr = (metrics.get("bangs") or {}).get("skin_lr_illumination")
+    if skin_lr is not None:
+        metrics["skin_lr_illumination"] = skin_lr
+        if (
+            config.GATE_SKIN_LR_ILLUM_REJECT > 0
+            and skin_lr["delta_pct"] >= config.GATE_SKIN_LR_ILLUM_REJECT
+        ):
+            return GateResult(
+                False,
+                "uneven_lighting",
+                _MESSAGES["uneven_lighting"],
+                1,
+                metrics,
+                bisenet_overlay_png=bisenet_overlay,
+                bisenet_mask_png=bisenet_mask,
+            )
+
     warnings, warning_message = soft_warnings_for_face_height(face_h)
     illum_warnings, illum_message = soft_warning_for_illumination(illum_scalar)
     if illum_warnings:

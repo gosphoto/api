@@ -132,3 +132,24 @@ def test_small_face_in_wide_frame_is_cropped_before_bisenet(monkeypatch):
     assert scores["bangs_on_brows"] is False
 
 
+def test_skin_lr_illumination_measures_cheek_asymmetry():
+    h, w = 200, 200
+    mask = np.full((h, w), face_parse.CLASS_SKIN, np.uint8)
+    landmarks = [SimpleNamespace(x=0.5, y=0.5) for _ in range(468)]
+    landmarks[0] = SimpleNamespace(x=0.2, y=0.1)
+    landmarks[1] = SimpleNamespace(x=0.8, y=0.9)
+    landmarks[168] = SimpleNamespace(x=0.5, y=0.45)
+
+    even = np.full((h, w, 3), 160, np.uint8)
+    res_even = bangs_mod._skin_lr_illumination(even, mask, landmarks)
+    assert res_even is not None
+    assert res_even["delta_pct"] == 0.0
+
+    uneven = np.full((h, w, 3), 180, np.uint8)
+    uneven[:, :100] = 90
+    res_uneven = bangs_mod._skin_lr_illumination(uneven, mask, landmarks)
+    assert res_uneven is not None
+    assert res_uneven["delta_pct"] >= 30.0
+
+
+

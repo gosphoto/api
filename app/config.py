@@ -99,6 +99,11 @@ POSE_FIX_TIMEOUT_SEC = float(os.getenv("POSE_FIX_TIMEOUT_SEC", "45.0"))
 GATE_VERT_ILLUM_REJECT = float(os.getenv("GATE_VERT_ILLUM_REJECT", "16.5"))
 GATE_VERT_ILLUM_WARN = float(os.getenv("GATE_VERT_ILLUM_WARN", "11.0"))
 
+# BiSeNet CLASS_SKIN left↔right cheek L* delta % (catches strong side lighting
+# that OFIQ IlluminationUniformity scores >= 60 on, e.g. 20261224T002907Z_selfie
+# at 32.1% rejected by Госуслуги). Set <= 0 to disable.
+GATE_SKIN_LR_ILLUM_REJECT = float(os.getenv("GATE_SKIN_LR_ILLUM_REJECT", "30.0"))
+
 CORS_ORIGINS = [
     o.strip()
     for o in os.getenv(
