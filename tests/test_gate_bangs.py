@@ -103,3 +103,32 @@ def test_fallback_ignores_background_hat_above_clean_forehead():
     scores_with_bangs = bangs_mod.hair_oval_intersection(mask)
     assert scores_with_bangs["bangs_on_brows"] is True
 
+
+def test_small_face_in_wide_frame_is_cropped_before_bisenet(monkeypatch):
+    # Wide 1600x1066 frame with a small centered face (~20% of frame) must be
+    # cropped around landmarks before BiSeNet so eyes/brows parse accurately.
+    h, w = 1066, 1600
+    landmarks = [SimpleNamespace(x=0.5, y=0.45) for _ in range(468)]
+    landmarks[0] = SimpleNamespace(x=0.42, y=0.33)
+    landmarks[1] = SimpleNamespace(x=0.58, y=0.57)
+
+    seen_shapes: list[tuple[int, int]] = []
+
+    def fake_parse(crop_bgr):
+        seen_shapes.append(crop_bgr.shape[:2])
+        ch, cw = crop_bgr.shape[:2]
+        return {
+            "mask": np.full((ch, cw), face_parse.CLASS_SKIN, np.uint8),
+            "mask_png": b"mask",
+            "overlay_png": b"overlay",
+        }
+
+    monkeypatch.setattr(face_parse, "parse_with_artifacts", fake_parse)
+    scores = bangs_mod.bangs_on_brows_score(np.zeros((h, w, 3), np.uint8), landmarks)
+    assert len(seen_shapes) == 1
+    ch, cw = seen_shapes[0]
+    assert ch < h and cw < w
+    assert abs(ch - cw) <= 2
+    assert scores["bangs_on_brows"] is False
+
+

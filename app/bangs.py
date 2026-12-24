@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import cv2
@@ -271,13 +272,65 @@ def hair_oval_intersection(
     }
 
 
+# Crop around MediaPipe landmarks before BiSeNet when the face is small in a
+# wide/distant frame (BiSeNet is trained on CelebAMask-HQ portrait crops and
+# loses eyes/brows when a full wide frame is squashed to 512x512).
+_SMALL_FACE_MAX_FRAC = 0.40
+_CROP_SCALE = 2.2
+_CROP_UP_SHIFT = 0.12
+
+
+def _face_crop_box(
+    h: int, w: int, landmarks
+) -> tuple[int, int, int, int] | None:
+    if landmarks is None or len(landmarks) < 468 or h <= 0 or w <= 0:
+        return None
+    xs = [lm.x * w for lm in landmarks]
+    ys = [lm.y * h for lm in landmarks]
+    if not (np.isfinite(xs).all() and np.isfinite(ys).all()):
+        return None
+    fx0, fx1 = float(min(xs)), float(max(xs))
+    fy0, fy1 = float(min(ys)), float(max(ys))
+    fw, fh = fx1 - fx0, fy1 - fy0
+    if fw < 8.0 or fh < 8.0:
+        return None
+    if max(fw / w, fh / h) >= _SMALL_FACE_MAX_FRAC:
+        return None
+    side = max(fw, fh) * _CROP_SCALE
+    cx = (fx0 + fx1) / 2.0
+    cy = (fy0 + fy1) / 2.0 - _CROP_UP_SHIFT * fh
+    x0 = max(0, int(round(cx - side / 2.0)))
+    y0 = max(0, int(round(cy - side / 2.0)))
+    x1 = min(w, int(round(cx + side / 2.0)))
+    y1 = min(h, int(round(cy + side / 2.0)))
+    if (x1 - x0) < 32 or (y1 - y0) < 32:
+        return None
+    if (x1 - x0) >= w and (y1 - y0) >= h:
+        return None
+    return (x0, y0, x1, y1)
+
+
 def bangs_on_brows_score(
     bgr: np.ndarray,
     landmarks=None,
 ) -> dict[str, Any]:
     """Use one BiSeNet mask for bangs and, with MediaPipe, side strands."""
+    h, w = bgr.shape[:2]
+    crop_box = _face_crop_box(h, w, landmarks)
+    if crop_box is not None:
+        x0, y0, x1, y1 = crop_box
+        parse_bgr = bgr[y0:y1, x0:x1]
+        cw, ch = float(x1 - x0), float(y1 - y0)
+        side_landmarks = [
+            SimpleNamespace(x=(lm.x * w - x0) / cw, y=(lm.y * h - y0) / ch)
+            for lm in landmarks
+        ]
+    else:
+        parse_bgr = bgr
+        side_landmarks = landmarks
+
     try:
-        artifacts = fp.parse_with_artifacts(bgr)
+        artifacts = fp.parse_with_artifacts(parse_bgr)
     except FileNotFoundError as e:
         return {
             "frac": 0.0,
@@ -298,7 +351,7 @@ def bangs_on_brows_score(
         }
 
     scores = hair_oval_intersection(artifacts["mask"])
-    sides = _side_strands(artifacts["mask"], landmarks)
+    sides = _side_strands(artifacts["mask"], side_landmarks)
     scores["side_strands"] = sides
     scores["hair_on_cheek"] = any(side["hit"] for side in sides.values())
     scores["pix"] = int(scores.get("hair_pix") or 0)
