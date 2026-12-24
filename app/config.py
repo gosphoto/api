@@ -65,7 +65,8 @@ GATE_ILLUM_SCALAR_WARN = float(os.getenv("GATE_ILLUM_SCALAR_WARN", "58.5"))
 # Gosuslugi-rejected anchor (20261219T030111Z_upload): pitch=+6.6° in / +5.8° out.
 # Reject thresholds raised 2026-12-21: borderline pose (yaw/pitch 8–15°) passes the gate
 # and is leveled by the post-Gemini LivePortrait pose fix (POSE_FIX_*_MIN_DEG=5°).
-GATE_OFIQ_PITCH_REJECT = float(os.getenv("GATE_OFIQ_PITCH_REJECT", "15.0"))
+# OFIQ HeadPosePitch hard reject. <= 0 disables it (MediaPipe MAX_PITCH_DEG still applies).
+GATE_OFIQ_PITCH_REJECT = float(os.getenv("GATE_OFIQ_PITCH_REJECT", "0"))
 GATE_OFIQ_PITCH_WARN = float(os.getenv("GATE_OFIQ_PITCH_WARN", "5.5"))
 # OFIQ HeadPoseYaw hard reject. <= 0 disables it (MediaPipe MAX_YAW_DEG still applies).
 GATE_OFIQ_YAW_REJECT = float(os.getenv("GATE_OFIQ_YAW_REJECT", "0"))

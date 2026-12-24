@@ -583,7 +583,7 @@ def validate_image(data: bytes) -> GateResult:
                 bisenet_overlay_png=bisenet_overlay,
                 bisenet_mask_png=bisenet_mask,
             )
-        if abs(ofiq_pitch) > config.GATE_OFIQ_PITCH_REJECT:
+        if config.GATE_OFIQ_PITCH_REJECT > 0 and abs(ofiq_pitch) > config.GATE_OFIQ_PITCH_REJECT:
             return GateResult(
                 False,
                 "pose_pitch",
