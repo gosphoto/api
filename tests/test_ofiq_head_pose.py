@@ -124,6 +124,14 @@ def test_extreme_yaw_is_rejected(monkeypatch):
 
 
 @pytest.mark.usefixtures("_pose_gate_env")
+def test_ofiq_yaw_reject_disabled_when_zero(monkeypatch):
+    monkeypatch.setattr(config, "GATE_OFIQ_YAW_REJECT", 0.0)
+    _mock_pose(monkeypatch, yaw_deg=-23.2, pitch_deg=2.0)
+    gate = _gate()
+    assert gate.reason != "pose_yaw"
+
+
+@pytest.mark.usefixtures("_pose_gate_env")
 def test_borderline_pitch_passes_without_warning(monkeypatch):
     _mock_pose(monkeypatch, yaw_deg=0.8, pitch_deg=6.6)
     gate = _gate()

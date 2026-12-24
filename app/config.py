@@ -67,7 +67,8 @@ GATE_ILLUM_SCALAR_WARN = float(os.getenv("GATE_ILLUM_SCALAR_WARN", "58.5"))
 # and is leveled by the post-Gemini LivePortrait pose fix (POSE_FIX_*_MIN_DEG=5°).
 GATE_OFIQ_PITCH_REJECT = float(os.getenv("GATE_OFIQ_PITCH_REJECT", "15.0"))
 GATE_OFIQ_PITCH_WARN = float(os.getenv("GATE_OFIQ_PITCH_WARN", "5.5"))
-GATE_OFIQ_YAW_REJECT = float(os.getenv("GATE_OFIQ_YAW_REJECT", "15.0"))
+# OFIQ HeadPoseYaw hard reject. <= 0 disables it (MediaPipe MAX_YAW_DEG still applies).
+GATE_OFIQ_YAW_REJECT = float(os.getenv("GATE_OFIQ_YAW_REJECT", "0"))
 GATE_OFIQ_YAW_WARN = float(os.getenv("GATE_OFIQ_YAW_WARN", "5.0"))
 
 # Conditional 3D head-pose leveling before Gemini edit (fofr/expression-editor).

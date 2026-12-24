@@ -573,7 +573,7 @@ def validate_image(data: bytes) -> GateResult:
             "yaw_scalar": round(ofiq_pose["yaw_scalar"], 1),
             "pitch_scalar": round(ofiq_pose["pitch_scalar"], 1),
         }
-        if abs(ofiq_yaw) > config.GATE_OFIQ_YAW_REJECT:
+        if config.GATE_OFIQ_YAW_REJECT > 0 and abs(ofiq_yaw) > config.GATE_OFIQ_YAW_REJECT:
             return GateResult(
                 False,
                 "pose_yaw",
