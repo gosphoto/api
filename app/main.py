@@ -1173,12 +1173,36 @@ def get_result(result_id: str):
     return _result_public_payload(result_id, meta)
 
 
+_UTM_ALLOWED_KEYS = ("utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "yclid")
+
+
+async def _extract_utm_from_request(request: Request) -> dict[str, str] | None:
+    try:
+        body = await request.json()
+    except Exception:
+        return None
+    if not isinstance(body, dict):
+        return None
+    raw = body.get("utm")
+    if not isinstance(raw, dict):
+        return None
+    cleaned: dict[str, str] = {}
+    for key in _UTM_ALLOWED_KEYS:
+        val = raw.get(key)
+        if isinstance(val, str):
+            val = val.strip()[:200]
+            if val:
+                cleaned[key] = val
+    return cleaned or None
+
+
 @app.post("/api/result/{result_id}/pay")
-def pay_result(result_id: str):
+async def pay_result(result_id: str, request: Request):
     if not is_valid_result_id(result_id):
         raise HTTPException(status_code=404, detail="Result not found")
+    utm = await _extract_utm_from_request(request)
     try:
-        return payments_mod.create_checkout(result_id)
+        return payments_mod.create_checkout(result_id, utm=utm)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Result not found") from None
     except TochkaError as e:
@@ -1188,11 +1212,12 @@ def pay_result(result_id: str):
 
 
 @app.post("/api/result/{result_id}/pay-resume")
-def pay_resume_result(result_id: str):
+async def pay_resume_result(result_id: str, request: Request):
     if not is_valid_result_id(result_id):
         raise HTTPException(status_code=404, detail="Result not found")
+    utm = await _extract_utm_from_request(request)
     try:
-        return payments_mod.create_checkout_resume(result_id)
+        return payments_mod.create_checkout_resume(result_id, utm=utm)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Result not found") from None
     except TochkaError as e:
