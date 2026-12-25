@@ -833,6 +833,27 @@ def _run_preview_stages(
     }
 
 
+def _parse_attribution_form(raw: str | None) -> dict[str, str] | None:
+    """Landing path/referrer + Metrika ClientID captured on the upload page."""
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except Exception:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    limits = {"landing_path": 200, "landing_referrer": 500, "ym_uid": 64}
+    cleaned: dict[str, str] = {}
+    for key, limit in limits.items():
+        val = parsed.get(key)
+        if isinstance(val, str):
+            val = val.strip()[:limit]
+            if val:
+                cleaned[key] = val
+    return cleaned or None
+
+
 def _parse_utm_form(raw: str | None) -> dict[str, str] | None:
     if not raw:
         return None
@@ -861,6 +882,7 @@ def _run_process_pipeline(
     clothing: str | None = None,
     clothing_color: str | None = None,
     utm: dict[str, str] | None = None,
+    attribution: dict[str, str] | None = None,
 ) -> dict:
     """Sync gate → optional parallel passport+resume → save. Returns ok/error dict."""
     preset = config.resolve_doc_preset(doc_type)
@@ -1040,6 +1062,8 @@ def _run_process_pipeline(
         )
     if utm:
         pair_meta["utm"] = dict(utm)
+    if attribution:
+        pair_meta["attribution"] = dict(attribution)
     pair_dir = save_pair(
         data,
         preview_digital,
@@ -1099,11 +1123,13 @@ async def process(
     clothing: str = Form(DEFAULT_CLOTHING),
     clothing_color: str = Form(DEFAULT_CLOTHING_COLOR),
     utm: str | None = Form(None),
+    attribution: str | None = Form(None),
 ):
     """RF passport / zagran: gate → edit → 35×45 crop at doc preset DPI."""
     data = await _read_upload(file)
     mime = _guess_mime(file.filename, file.content_type)
     parsed_utm = _parse_utm_form(utm)
+    parsed_attr = _parse_attribution_form(attribution)
     payload = await asyncio.to_thread(
         _run_process_pipeline,
         data,
@@ -1113,6 +1139,7 @@ async def process(
         clothing=clothing,
         clothing_color=clothing_color,
         utm=parsed_utm,
+        attribution=parsed_attr,
     )
     if not payload.get("ok"):
         if payload.get("stage") == "gate":
@@ -1149,12 +1176,14 @@ async def process_stream(
     clothing: str = Form(DEFAULT_CLOTHING),
     clothing_color: str = Form(DEFAULT_CLOTHING_COLOR),
     utm: str | None = Form(None),
+    attribution: str | None = Form(None),
 ):
     """Same pipeline as /api/process, but SSE progress every ~4s until done/error."""
     data = await _read_upload(file)
     mime = _guess_mime(file.filename, file.content_type)
     filename = file.filename
     parsed_utm = _parse_utm_form(utm)
+    parsed_attr = _parse_attribution_form(attribution)
 
     async def work():
         return await asyncio.to_thread(
@@ -1166,6 +1195,7 @@ async def process_stream(
             clothing=clothing,
             clothing_color=clothing_color,
             utm=parsed_utm,
+            attribution=parsed_attr,
         )
 
     async def events():
