@@ -833,6 +833,25 @@ def _run_preview_stages(
     }
 
 
+def _parse_utm_form(raw: str | None) -> dict[str, str] | None:
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except Exception:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    cleaned: dict[str, str] = {}
+    for key in _UTM_ALLOWED_KEYS:
+        val = parsed.get(key)
+        if isinstance(val, str):
+            val = val.strip()[:200]
+            if val:
+                cleaned[key] = val
+    return cleaned or None
+
+
 def _run_process_pipeline(
     data: bytes,
     *,
@@ -841,6 +860,7 @@ def _run_process_pipeline(
     doc_type: str | None = None,
     clothing: str | None = None,
     clothing_color: str | None = None,
+    utm: dict[str, str] | None = None,
 ) -> dict:
     """Sync gate → optional parallel passport+resume → save. Returns ok/error dict."""
     preset = config.resolve_doc_preset(doc_type)
@@ -1018,6 +1038,8 @@ def _run_process_pipeline(
             "Process will archive print 10x15 bytes=%s",
             len(print_jpeg),
         )
+    if utm:
+        pair_meta["utm"] = dict(utm)
     pair_dir = save_pair(
         data,
         preview_digital,
@@ -1076,10 +1098,12 @@ async def process(
     doc_type: str | None = Form(None),
     clothing: str = Form(DEFAULT_CLOTHING),
     clothing_color: str = Form(DEFAULT_CLOTHING_COLOR),
+    utm: str | None = Form(None),
 ):
     """RF passport / zagran: gate → edit → 35×45 crop at doc preset DPI."""
     data = await _read_upload(file)
     mime = _guess_mime(file.filename, file.content_type)
+    parsed_utm = _parse_utm_form(utm)
     payload = await asyncio.to_thread(
         _run_process_pipeline,
         data,
@@ -1088,6 +1112,7 @@ async def process(
         doc_type=doc_type,
         clothing=clothing,
         clothing_color=clothing_color,
+        utm=parsed_utm,
     )
     if not payload.get("ok"):
         if payload.get("stage") == "gate":
@@ -1123,11 +1148,13 @@ async def process_stream(
     doc_type: str | None = Form(None),
     clothing: str = Form(DEFAULT_CLOTHING),
     clothing_color: str = Form(DEFAULT_CLOTHING_COLOR),
+    utm: str | None = Form(None),
 ):
     """Same pipeline as /api/process, but SSE progress every ~4s until done/error."""
     data = await _read_upload(file)
     mime = _guess_mime(file.filename, file.content_type)
     filename = file.filename
+    parsed_utm = _parse_utm_form(utm)
 
     async def work():
         return await asyncio.to_thread(
@@ -1138,6 +1165,7 @@ async def process_stream(
             doc_type=doc_type,
             clothing=clothing,
             clothing_color=clothing_color,
+            utm=parsed_utm,
         )
 
     async def events():
