@@ -20,7 +20,7 @@ def test_passport_stages_always_calls_edit_even_if_studio_ready(monkeypatch):
     cropped = np.full((50, 40, 3), 255, np.uint8)
     edit_calls = []
 
-    def fake_edit(data, mime="image/jpeg"):
+    def fake_edit(data, mime="image/jpeg", **_kwargs):
         edit_calls.append((data, mime))
         return edited, {"cutout": "openrouter_edit", "model": "google/gemini-2.5-flash-image"}
 

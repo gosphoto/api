@@ -461,7 +461,9 @@ async def edit_only(file: UploadFile = File(...), format: str = "json"):
 
     mime = _guess_mime(file.filename, file.content_type)
     try:
-        edited, edit_meta = run_edit_stage(data, mime=mime)
+        edited, edit_meta = run_edit_stage(
+            data, mime=mime, hair_scores=(gate.metrics or {}).get("bangs")
+        )
     except OpenRouterError as e:
         raise HTTPException(
             status_code=502,
@@ -547,6 +549,7 @@ def _run_passport_stages(
     mime: str,
     preset: dict | None = None,
     edit_model: str | None = None,
+    hair_scores: dict | None = None,
 ) -> dict:
     """Gate-passed input → readiness/edit → crop → JPEGs. Raises or returns error dict."""
     preset = preset or config.resolve_doc_preset(None)
@@ -570,10 +573,16 @@ def _run_passport_stages(
     try:
         if edit_model:
             edited, edit_meta = run_edit_stage(
-                data, mime=mime, model=edit_model, allow_fallback=False
+                data,
+                mime=mime,
+                model=edit_model,
+                allow_fallback=False,
+                hair_scores=hair_scores,
             )
         else:
-            edited, edit_meta = run_edit_stage(data, mime=mime)
+            edited, edit_meta = run_edit_stage(
+                data, mime=mime, hair_scores=hair_scores
+            )
     except OpenRouterError as e:
         log.exception("Edit stage OpenRouter error")
         return {
@@ -746,6 +755,7 @@ def _run_preview_stages(
     preset: dict | None = None,
     clothing: str = DEFAULT_CLOTHING,
     clothing_color: str = DEFAULT_CLOTHING_COLOR,
+    hair_scores: dict | None = None,
 ) -> dict:
     """Cheap preview only. Does not build the paid 600 dpi JPEG."""
     preset = preset or config.resolve_doc_preset(None)
@@ -760,7 +770,10 @@ def _run_preview_stages(
 
     def _edit_once():
         return run_preview_edit(
-            data, clothing=clothing, clothing_color=clothing_color
+            data,
+            clothing=clothing,
+            clothing_color=clothing_color,
+            hair_scores=hair_scores,
         )
 
     try:
@@ -947,6 +960,7 @@ def _run_process_pipeline(
         preset=preset,
         clothing=clothing_key,
         clothing_color=color_key,
+        hair_scores=(gate.metrics or {}).get("bangs"),
     )
     if run_suit:
         with ThreadPoolExecutor(max_workers=2) as pool:

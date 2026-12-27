@@ -21,19 +21,45 @@ from .face_protect import (
     face_protect_mask,
     roll_align_bgr,
 )
-from .gate import _decode_image, _resize_max_side
+from .gate import _analyze_bgr, _decode_image, _resize_max_side
 from .edit_router import choose_edit_model
 from .holey_hair import assess_holey_hair_risk
 from .clothing import normalize_clothing
+from . import bangs as bangs_mod
 from .openrouter import (
     build_gosuslugi_edit_prompt,
     edit_selfie,
     edit_selfie_resume,
     edit_selfie_riverflow,
+    hair_needs_clear,
 )
 from .replicate_bg import ReplicateBgError, remove_background
 
 log = logging.getLogger("gosphoto-gate")
+
+
+def score_hair_before_edit(bgr: np.ndarray | None) -> dict[str, Any]:
+    """Score bangs / cheek hair on the frame that will go to Gemini. Fail-open."""
+    if bgr is None or getattr(bgr, "size", 0) == 0:
+        return {
+            "reason": "parse_error",
+            "hair_on_cheek": False,
+            "bangs_on_brows": False,
+        }
+    try:
+        landmarks = _analyze_bgr(bgr)[-1]
+        scores = bangs_mod.bangs_on_brows_score(bgr, landmarks)
+        scores.pop("bisenet_overlay_png", None)
+        scores.pop("bisenet_mask_png", None)
+        return scores
+    except Exception as e:
+        log.warning("Pre-edit hair score failed: %s", e)
+        return {
+            "reason": "parse_error",
+            "hair_on_cheek": False,
+            "bangs_on_brows": False,
+            "error": str(e)[:200],
+        }
 
 
 def _bgr_from_edit_bytes(raw: bytes) -> np.ndarray | None:
@@ -253,10 +279,10 @@ def run_edit_riverflow(
     reasoning: str | None = None,
     clothing: str | None = None,
     clothing_color: str | None = None,
+    hair_scores: dict[str, Any] | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """White-bg edit. `model` overrides the router so one request cannot switch another."""
     clothing_key, color_key = normalize_clothing(clothing, clothing_color)
-    edit_prompt = build_gosuslugi_edit_prompt(clothing_key, color_key)
     src = _decode_image(data)
     if src is None:
         raise RuntimeError("decode_error")
@@ -274,6 +300,19 @@ def run_edit_riverflow(
     orig_jpg, pre_bgr, deskew_meta = _pre_edit_roll_deskew(orig_jpg)
     # Transient bytes for pair archive (main pops before meta.json).
     pre_cutout_jpeg = orig_jpg if pre_cutout.get("ok") else b""
+    if hair_scores is None:
+        score_bgr = pre_bgr if pre_bgr is not None else _bgr_from_edit_bytes(orig_jpg)
+        hair_scores = score_hair_before_edit(score_bgr)
+    edit_prompt = build_gosuslugi_edit_prompt(
+        clothing_key, color_key, hair_scores=hair_scores
+    )
+    hair_prompt_meta = {
+        "hit": hair_needs_clear(hair_scores),
+        "applied": hair_needs_clear(hair_scores),
+        "hair_on_cheek": bool((hair_scores or {}).get("hair_on_cheek")),
+        "sides": (hair_scores or {}).get("side_strands"),
+        "reason": (hair_scores or {}).get("reason"),
+    }
 
     if model:
         use_model = model
@@ -338,6 +377,7 @@ def run_edit_riverflow(
         "face_protected": bool(pose_fallback.get("applied")),
         "passes": 1,
         "prompt": "gosuslugi_riverflow",
+        "hair_prompt": hair_prompt_meta,
         "clothing": clothing_key,
         "clothing_color": color_key,
         "src_size": [int(src_p.shape[1]), int(src_p.shape[0])],
@@ -358,6 +398,7 @@ def run_preview_edit(
     *,
     clothing: str | None = None,
     clothing_color: str | None = None,
+    hair_scores: dict[str, Any] | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Screen preview on Gemini 2.5 Flash Image. The paid frame stays on Pro."""
     out, meta = run_edit_riverflow(
@@ -367,6 +408,7 @@ def run_preview_edit(
         reasoning=None,
         clothing=clothing,
         clothing_color=clothing_color,
+        hair_scores=hair_scores,
     )
     meta["preview"] = True
     return out, meta
@@ -532,6 +574,7 @@ def run_edit_stage(
     allow_fallback: bool = True,
     clothing: str | None = None,
     clothing_color: str | None = None,
+    hair_scores: dict[str, Any] | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """
     Stage 1 entry: bytes → edited BGR (white bg, not cropped).
@@ -546,6 +589,7 @@ def run_edit_stage(
             model=model,
             clothing=clothing,
             clothing_color=clothing_color,
+            hair_scores=hair_scores,
         )
         meta: dict[str, Any] = {"stage": "edit"}
         meta.update(rf_meta)
@@ -570,6 +614,7 @@ def run_edit_stage(
                 mime=mime,
                 clothing=clothing,
                 clothing_color=clothing_color,
+                hair_scores=hair_scores,
             )
             meta.update(rf_meta)
             return edited, meta

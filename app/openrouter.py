@@ -147,14 +147,60 @@ GOSUSLUGI_EDIT_PROMPT = (
     "No watermarks, text, logos, or frames. Photorealistic, high quality."
 )
 
+_HAIR_SCORE_FAIL_REASONS = frozenset({"no_model", "parse_error"})
+
+
+def hair_needs_clear(scores: dict[str, Any] | None) -> bool:
+    """True when the pre-edit detector found hair on brows or cheekbones."""
+    if not isinstance(scores, dict):
+        return False
+    if str(scores.get("reason") or "") in _HAIR_SCORE_FAIL_REASONS:
+        return False
+    if scores.get("bangs_on_brows") or scores.get("hair_on_cheek"):
+        return True
+    sides = scores.get("side_strands") or {}
+    if not isinstance(sides, dict):
+        return False
+    return any(bool((sides.get(side) or {}).get("hit")) for side in ("left", "right"))
+
+
+def hair_clear_prompt_fragment(scores: dict[str, Any] | None) -> str:
+    """Unconditional clear instruction for a photo the detector already flagged."""
+    if not hair_needs_clear(scores):
+        return ""
+    sides = (scores or {}).get("side_strands") or {}
+    parts: list[str] = []
+    if isinstance(sides, dict):
+        for side in ("left", "right"):
+            info = sides.get(side) or {}
+            parts.append(
+                f"{side} cheek={info.get('cheek', 0)} "
+                f"brow={info.get('brow', 0)} "
+                f"hit={str(bool(info.get('hit'))).lower()}"
+            )
+    detail = "; ".join(parts) if parts else "sides unknown"
+    return (
+        "DETECTOR HAIR CLEAR (THIS PHOTO): the pre-edit detector found hair on "
+        "the brows or cheekbones. "
+        f"{detail}. "
+        "MUST sweep that hair off both eyebrows and both cheekbones until they "
+        "are bare. The ELSE / do-not-change-bangs branch does not apply to this "
+        "photo."
+    )
+
 
 def build_gosuslugi_edit_prompt(
     clothing: str | None = None,
     clothing_color: str | None = None,
+    hair_scores: dict[str, Any] | None = None,
 ) -> str:
     """Base Gosuslugi prompt + Clothing: fragment from the user's choice."""
     c, color = normalize_clothing(clothing, clothing_color)
-    return GOSUSLUGI_EDIT_PROMPT + "\n\n" + clothing_prompt_fragment(c, color)
+    prompt = GOSUSLUGI_EDIT_PROMPT + "\n\n" + clothing_prompt_fragment(c, color)
+    extra = hair_clear_prompt_fragment(hair_scores)
+    if extra:
+        prompt += "\n\n" + extra
+    return prompt
 
 POST_CROP_CLEANUP_PROMPT = (
     "EDIT ONLY BACKGROUND PIXELS. "

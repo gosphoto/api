@@ -97,6 +97,52 @@ def test_gosuslugi_prompt_is_resume_with_white_bg_no_skin_retouch():
     assert "Clothing:" in built
     assert "business suit jacket" in built
     assert "deep navy blue" in built
+    assert "DETECTOR HAIR CLEAR" not in built
+
+
+def test_hair_clear_prompt_only_when_detector_hit():
+    from app.openrouter import build_gosuslugi_edit_prompt
+
+    clean = {
+        "reason": "ok",
+        "bangs_on_brows": False,
+        "hair_on_cheek": False,
+        "side_strands": {
+            "left": {"cheek": 0.01, "brow": 0.0, "hit": False},
+            "right": {"cheek": 0.02, "brow": 0.0, "hit": False},
+        },
+    }
+    hit = {
+        "reason": "ok",
+        "bangs_on_brows": False,
+        "hair_on_cheek": True,
+        "side_strands": {
+            "left": {"cheek": 0.2681, "brow": 0.0, "hit": True},
+            "right": {"cheek": 0.0, "brow": 0.062, "hit": False},
+        },
+    }
+    failed = {"reason": "parse_error", "hair_on_cheek": True}
+
+    clean_prompt = build_gosuslugi_edit_prompt("shirt_blouse", "navy", hair_scores=clean)
+    hit_prompt = build_gosuslugi_edit_prompt("shirt_blouse", "navy", hair_scores=hit)
+    failed_prompt = build_gosuslugi_edit_prompt(
+        "shirt_blouse", "navy", hair_scores=failed
+    )
+
+    assert "DETECTOR HAIR CLEAR" not in clean_prompt
+    assert "DETECTOR HAIR CLEAR" not in failed_prompt
+    assert "DETECTOR HAIR CLEAR" in hit_prompt
+    assert "left" in hit_prompt.lower()
+    assert "0.2681" in hit_prompt
+    assert "cheekbones" in hit_prompt.lower() or "скул" in hit_prompt.lower()
+    assert "else" in hit_prompt.lower()
+    assert "does not apply" in hit_prompt.lower()
+
+
+def test_gosuslugi_prompt_resume_and_edit_guards_remain():
+    from app.openrouter import EDIT_PROMPT, GOSUSLUGI_EDIT_PROMPT, RESUME_SUIT_PROMPT
+
+    g = GOSUSLUGI_EDIT_PROMPT.lower()
     r = RESUME_SUIT_PROMPT.lower()
     assert "religious clothing" in r
     assert "keep that clothing" in r
