@@ -168,24 +168,11 @@ def hair_clear_prompt_fragment(scores: dict[str, Any] | None) -> str:
     """Unconditional clear instruction for a photo the detector already flagged."""
     if not hair_needs_clear(scores):
         return ""
-    sides = (scores or {}).get("side_strands") or {}
-    parts: list[str] = []
-    if isinstance(sides, dict):
-        for side in ("left", "right"):
-            info = sides.get(side) or {}
-            parts.append(
-                f"{side} cheek={info.get('cheek', 0)} "
-                f"brow={info.get('brow', 0)} "
-                f"hit={str(bool(info.get('hit'))).lower()}"
-            )
-    detail = "; ".join(parts) if parts else "sides unknown"
     return (
-        "DETECTOR HAIR CLEAR (THIS PHOTO): the pre-edit detector found hair on "
-        "the brows or cheekbones. "
-        f"{detail}. "
-        "MUST sweep that hair off both eyebrows and both cheekbones until they "
-        "are bare. The ELSE / do-not-change-bangs branch does not apply to this "
-        "photo."
+        "HAIR CLEAR (THIS PHOTO): hair is covering the eyebrows or cheekbones. "
+        "MUST remove that hair from both eyebrows and both cheekbones until they "
+        "are bare. Do not leave hair on the brows, cheeks, or face oval. "
+        "The ELSE / do-not-change-bangs branch does not apply to this photo."
     )
 
 

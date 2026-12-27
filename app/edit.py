@@ -328,6 +328,12 @@ def run_edit_riverflow(
             route.reason,
             route.scores,
         )
+    log.info(
+        "Gemini edit prompt hair_clear=%s hair_on_cheek=%s prompt=%s",
+        hair_prompt_meta["applied"],
+        hair_prompt_meta["hair_on_cheek"],
+        edit_prompt,
+    )
     raw = edit_selfie_riverflow(
         orig_jpg,
         mime="image/jpeg",

@@ -73,7 +73,7 @@ def _run_with_scores(monkeypatch, hair_scores):
 
 def test_edit_uses_clear_prompt_when_gate_hair_on_cheek(monkeypatch):
     seen, meta = _run_with_scores(monkeypatch, HIT_SCORES)
-    assert "DETECTOR HAIR CLEAR" in (seen.get("prompt") or "")
+    assert "HAIR CLEAR" in (seen.get("prompt") or "")
     assert meta["hair_prompt"]["hit"] is True
     assert meta["hair_prompt"]["applied"] is True
     assert meta["passes"] == 1
@@ -81,7 +81,7 @@ def test_edit_uses_clear_prompt_when_gate_hair_on_cheek(monkeypatch):
 
 def test_edit_keeps_base_prompt_when_hair_scores_clean(monkeypatch):
     seen, meta = _run_with_scores(monkeypatch, CLEAN_SCORES)
-    assert "DETECTOR HAIR CLEAR" not in (seen.get("prompt") or "")
+    assert "HAIR CLEAR" not in (seen.get("prompt") or "")
     assert meta["hair_prompt"]["hit"] is False
     assert meta["hair_prompt"]["applied"] is False
     assert meta["passes"] == 1
@@ -109,5 +109,5 @@ def test_edit_scores_pre_gemini_frame_when_gate_scores_missing(monkeypatch):
                     model="google/gemini-2.5-flash-image",
                 )
 
-    assert "DETECTOR HAIR CLEAR" in (seen.get("prompt") or "")
+    assert "HAIR CLEAR" in (seen.get("prompt") or "")
     assert meta["hair_prompt"]["applied"] is True

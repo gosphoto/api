@@ -97,7 +97,7 @@ def test_gosuslugi_prompt_is_resume_with_white_bg_no_skin_retouch():
     assert "Clothing:" in built
     assert "business suit jacket" in built
     assert "deep navy blue" in built
-    assert "DETECTOR HAIR CLEAR" not in built
+    assert "HAIR CLEAR" not in built
 
 
 def test_hair_clear_prompt_only_when_detector_hit():
@@ -129,11 +129,12 @@ def test_hair_clear_prompt_only_when_detector_hit():
         "shirt_blouse", "navy", hair_scores=failed
     )
 
-    assert "DETECTOR HAIR CLEAR" not in clean_prompt
-    assert "DETECTOR HAIR CLEAR" not in failed_prompt
-    assert "DETECTOR HAIR CLEAR" in hit_prompt
-    assert "left" in hit_prompt.lower()
-    assert "0.2681" in hit_prompt
+    assert "HAIR CLEAR" not in clean_prompt
+    assert "HAIR CLEAR" not in failed_prompt
+    assert "HAIR CLEAR" in hit_prompt
+    assert "0.2681" not in hit_prompt
+    assert "cheek=" not in hit_prompt
+    assert "remove that hair" in hit_prompt.lower()
     assert "cheekbones" in hit_prompt.lower() or "скул" in hit_prompt.lower()
     assert "else" in hit_prompt.lower()
     assert "does not apply" in hit_prompt.lower()
