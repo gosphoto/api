@@ -141,6 +141,8 @@ def test_hair_clear_prompt_only_when_detector_hit():
     assert "brow tail" in lower or "outer brow" in lower
     assert "cheekbones" in lower or "скул" in lower
     assert "small shift is not enough" in lower
+    assert "do not invent bangs" in lower or "do not add bangs" in lower
+    assert "parting" in lower
     assert "else" in lower
     assert "does not apply" in lower
 

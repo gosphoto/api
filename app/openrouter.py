@@ -194,7 +194,9 @@ def hair_clear_prompt_fragment(scores: dict[str, Any] | None) -> str:
         "HAIR MASS keep-the-silhouette and do-not-tuck-behind-the-ears do not "
         "block moving the strands that cover the brows, temples, or cheekbones — "
         "move those strands back into the hair mass or over the shoulders. "
-        "Keep the same length, color, and volume. "
+        "Keep the same length, color, volume, parting, and hairline. "
+        "Do not invent bangs, a fringe, or a new haircut. "
+        "If the input has no bangs, the forehead must stay open. "
         "The ELSE / do-not-change-bangs branch does not apply to this photo."
     )
 

@@ -76,6 +76,7 @@ def test_edit_uses_clear_prompt_when_gate_hair_on_cheek(monkeypatch):
     prompt = seen.get("prompt") or ""
     assert prompt.startswith("HAIR CLEAR")
     assert "fully bare" in prompt.lower()
+    assert "do not invent bangs" in prompt.lower() or "do not add bangs" in prompt.lower()
     assert meta["hair_prompt"]["hit"] is True
     assert meta["hair_prompt"]["applied"] is True
     assert meta["passes"] == 1
