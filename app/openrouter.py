@@ -148,6 +148,17 @@ GOSUSLUGI_EDIT_PROMPT = (
 )
 
 _HAIR_SCORE_FAIL_REASONS = frozenset({"no_model", "parse_error"})
+# Side-brow coverage at this level is a curtain on the brow, not a light tip touch.
+_BROW_HAIR_CLEAR_MIN = 0.18
+
+
+def _side_brow_covered(side: dict[str, Any] | None) -> bool:
+    if not isinstance(side, dict):
+        return False
+    try:
+        return float(side.get("brow") or 0.0) >= _BROW_HAIR_CLEAR_MIN
+    except (TypeError, ValueError):
+        return False
 
 
 def hair_needs_clear(scores: dict[str, Any] | None) -> bool:
@@ -161,7 +172,11 @@ def hair_needs_clear(scores: dict[str, Any] | None) -> bool:
     sides = scores.get("side_strands") or {}
     if not isinstance(sides, dict):
         return False
-    return any(bool((sides.get(side) or {}).get("hit")) for side in ("left", "right"))
+    for name in ("left", "right"):
+        side = sides.get(name) or {}
+        if bool(side.get("hit")) or _side_brow_covered(side):
+            return True
+    return False
 
 
 def hair_clear_prompt_fragment(scores: dict[str, Any] | None) -> str:
@@ -170,8 +185,16 @@ def hair_clear_prompt_fragment(scores: dict[str, Any] | None) -> str:
         return ""
     return (
         "HAIR CLEAR (THIS PHOTO): hair is covering the eyebrows or cheekbones. "
-        "MUST remove that hair from both eyebrows and both cheekbones until they "
-        "are bare. Do not leave hair on the brows, cheeks, or face oval. "
+        "MUST pull that hair farther back until both eyebrows and both cheekbones "
+        "are fully bare. A small shift is not enough. "
+        "The whole brow must be visible, including the outer brow tail. "
+        "The temple and cheekbone must be visible skin, with a clear gap between "
+        "the hair and the face oval. Do not leave hair on the brows, temples, "
+        "cheeks, or face oval. "
+        "HAIR MASS keep-the-silhouette and do-not-tuck-behind-the-ears do not "
+        "block moving the strands that cover the brows, temples, or cheekbones — "
+        "move those strands back into the hair mass or over the shoulders. "
+        "Keep the same length, color, and volume. "
         "The ELSE / do-not-change-bangs branch does not apply to this photo."
     )
 
@@ -186,7 +209,7 @@ def build_gosuslugi_edit_prompt(
     prompt = GOSUSLUGI_EDIT_PROMPT + "\n\n" + clothing_prompt_fragment(c, color)
     extra = hair_clear_prompt_fragment(hair_scores)
     if extra:
-        prompt += "\n\n" + extra
+        prompt = extra + "\n\n" + prompt
     return prompt
 
 POST_CROP_CLEANUP_PROMPT = (

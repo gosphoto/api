@@ -73,7 +73,28 @@ def _run_with_scores(monkeypatch, hair_scores):
 
 def test_edit_uses_clear_prompt_when_gate_hair_on_cheek(monkeypatch):
     seen, meta = _run_with_scores(monkeypatch, HIT_SCORES)
-    assert "HAIR CLEAR" in (seen.get("prompt") or "")
+    prompt = seen.get("prompt") or ""
+    assert prompt.startswith("HAIR CLEAR")
+    assert "fully bare" in prompt.lower()
+    assert meta["hair_prompt"]["hit"] is True
+    assert meta["hair_prompt"]["applied"] is True
+    assert meta["passes"] == 1
+
+
+def test_edit_uses_clear_prompt_when_brow_covered_without_cheek_hit(monkeypatch):
+    scores = {
+        "reason": "ok",
+        "bangs_on_brows": False,
+        "hair_on_cheek": False,
+        "side_strands": {
+            "left": {"cheek": 0.0784, "brow": 0.2558, "hit": False},
+            "right": {"cheek": 0.0171, "brow": 0.0402, "hit": False},
+        },
+    }
+    seen, meta = _run_with_scores(monkeypatch, scores)
+    prompt = seen.get("prompt") or ""
+    assert prompt.startswith("HAIR CLEAR")
+    assert "0.2558" not in prompt
     assert meta["hair_prompt"]["hit"] is True
     assert meta["hair_prompt"]["applied"] is True
     assert meta["passes"] == 1

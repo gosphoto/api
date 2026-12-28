@@ -132,12 +132,49 @@ def test_hair_clear_prompt_only_when_detector_hit():
     assert "HAIR CLEAR" not in clean_prompt
     assert "HAIR CLEAR" not in failed_prompt
     assert "HAIR CLEAR" in hit_prompt
+    assert hit_prompt.startswith("HAIR CLEAR")
     assert "0.2681" not in hit_prompt
     assert "cheek=" not in hit_prompt
-    assert "remove that hair" in hit_prompt.lower()
-    assert "cheekbones" in hit_prompt.lower() or "скул" in hit_prompt.lower()
-    assert "else" in hit_prompt.lower()
-    assert "does not apply" in hit_prompt.lower()
+    lower = hit_prompt.lower()
+    assert "farther" in lower or "further" in lower
+    assert "fully bare" in lower
+    assert "brow tail" in lower or "outer brow" in lower
+    assert "cheekbones" in lower or "скул" in lower
+    assert "small shift is not enough" in lower
+    assert "else" in lower
+    assert "does not apply" in lower
+
+
+def test_hair_clear_prompt_when_brow_is_covered_without_cheek_hit():
+    from app.openrouter import build_gosuslugi_edit_prompt, hair_needs_clear
+
+    covered_brow = {
+        "reason": "ok",
+        "bangs_on_brows": False,
+        "hair_on_cheek": False,
+        "side_strands": {
+            "left": {"cheek": 0.0784, "brow": 0.2558, "hit": False},
+            "right": {"cheek": 0.0171, "brow": 0.0402, "hit": False},
+        },
+    }
+    light_brow_tip = {
+        "reason": "ok",
+        "bangs_on_brows": False,
+        "hair_on_cheek": False,
+        "side_strands": {
+            "left": {"cheek": 0.0, "brow": 0.0, "hit": False},
+            "right": {"cheek": 0.0, "brow": 0.062, "hit": False},
+        },
+    }
+
+    assert hair_needs_clear(covered_brow) is True
+    assert hair_needs_clear(light_brow_tip) is False
+    prompt = build_gosuslugi_edit_prompt(
+        "shirt_blouse", "navy", hair_scores=covered_brow
+    )
+    assert prompt.startswith("HAIR CLEAR")
+    assert "0.2558" not in prompt
+    assert "fully bare" in prompt.lower()
 
 
 def test_gosuslugi_prompt_resume_and_edit_guards_remain():
