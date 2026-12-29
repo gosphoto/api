@@ -190,6 +190,75 @@ def test_full_render_promotes_from_edit_gemini(tmp_path, monkeypatch):
     assert not (folder / "digital_gemini.jpg").exists()
 
 
+def test_paid_promote_reads_skip_or_input_without_gemini(tmp_path, monkeypatch):
+    pair = tmp_path / "pair"
+    pair.mkdir()
+    (pair / "in.jpg").write_bytes(_jpeg(size=(40, 50), color=(250, 250, 250)))
+    data, name = full_render._paid_precrop_bytes(pair)
+    assert name == "in.jpg"
+    assert data == (pair / "in.jpg").read_bytes()
+
+    (pair / "edit_skip.jpg").write_bytes(_jpeg(size=(42, 52), color=(255, 255, 255)))
+    data, name = full_render._paid_precrop_bytes(pair)
+    assert name == "edit_skip.jpg"
+
+    (pair / "edit_gemini.jpg").write_bytes(_jpeg(size=(44, 54), color=(240, 240, 240)))
+    data, name = full_render._paid_precrop_bytes(pair)
+    assert name == "edit_gemini.jpg"
+
+
+def test_paid_promote_skip_without_gemini_writes_digital_and_print(tmp_path, monkeypatch):
+    import numpy as np
+
+    _dirs(tmp_path, monkeypatch)
+    monkeypatch.setattr(config, "PAIRS_ENABLED", True)
+    pair = tmp_path / "pairs" / "20261229T140055Z_skip"
+    pair.mkdir(parents=True)
+    (pair / "in.jpg").write_bytes(_jpeg(size=(40, 50), color=(255, 255, 255)))
+    (pair / "edit_skip.jpg").write_bytes(_jpeg(size=(80, 100), color=(255, 255, 255)))
+    assert not (pair / "edit_gemini.jpg").exists()
+
+    rid = results.save_preview_result(
+        _jpeg(size=(40, 50)),
+        _jpeg(size=(60, 40)),
+        meta={
+            "source_pair": "20261229T140055Z_skip",
+            "doc_type": "passport_rf",
+            "skipped_edit": True,
+        },
+    )
+    results.set_paid(rid, payment_id="pay-skip", tochka_operation_id="op-skip")
+
+    cropped = np.full((413, 331, 3), 255, np.uint8)
+
+    monkeypatch.setattr(
+        "app.crop.run_crop_stage",
+        lambda *_a, **_k: (cropped, {"width": 331, "height": 413}, {"pass": True, "checks": {}}),
+    )
+    monkeypatch.setattr(
+        "app.main._print_payload",
+        lambda *_a, **_k: (
+            _jpeg(size=(50, 40), color=(250, 250, 250)),
+            {
+                "width": 1,
+                "height": 1,
+                "dpi": 300,
+                "copies": 4,
+                "bytes": 1,
+                "size_cm": [10, 15],
+                "mime": "image/jpeg",
+                "layout": "2x2",
+            },
+        ),
+    )
+
+    assert full_render.promote_paid_from_edit_gemini(rid, results.load_meta(rid))
+    folder = results.result_dir(rid)
+    assert (folder / "digital.jpg").is_file()
+    assert (folder / "print.jpg").is_file()
+    assert not (pair / "edit_gemini.jpg").exists()
+
+
 def test_resume_and_repeat_mark_paid_do_not_start_full(tmp_path, monkeypatch):
     _dirs(tmp_path, monkeypatch)
     rid = results.save_preview_result(

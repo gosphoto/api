@@ -19,6 +19,7 @@ log = logging.getLogger("gosphoto-gate")
 _SAFE = re.compile(r"[^a-zA-Z0-9._-]+")
 
 EDIT_GEMINI = "edit_gemini.jpg"
+EDIT_SKIP = "edit_skip.jpg"
 EDIT_RIVERFLOW = "edit_riverflow.jpg"
 EDIT_REPLICATE = "edit_replicate.jpg"
 EDIT_LIVEPORTRAIT = "edit_liveportrait.jpg"
@@ -35,6 +36,7 @@ PREVIEW_PRINT = "preview_print.jpg"
 ARCHIVE_FILES = frozenset(
     {
         EDIT_GEMINI,
+        EDIT_SKIP,
         EDIT_RIVERFLOW,
         EDIT_REPLICATE,
         EDIT_LIVEPORTRAIT,

@@ -132,7 +132,7 @@ CORS_ORIGINS = [
 # EDIT_BACKEND=riverflow|openrouter|local|auto
 # EDIT_CUTOUT=silueta|u2netp|u2net|mediapipe|rembg|auto (local fallback)
 EDIT_BACKEND = os.getenv("EDIT_BACKEND", "riverflow").strip().lower()
-# Always run Gemini/Riverflow edit. Ready studio selfies still go through the model.
+# Unused: pure-white frames always skip BiSeNet / Replicate / Gemini / LivePortrait.
 SKIP_EDIT_IF_READY = os.getenv("SKIP_EDIT_IF_READY", "0").strip().lower() in (
     "1",
     "true",

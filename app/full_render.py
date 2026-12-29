@@ -29,7 +29,7 @@ from .brightness import (
     parse_contrast,
     parse_saturation,
 )
-from .pairs import EDIT_GEMINI, resolve_pair_dir
+from .pairs import EDIT_GEMINI, EDIT_SKIP, resolve_pair_dir
 
 log = logging.getLogger("gosphoto-gate")
 
@@ -95,8 +95,28 @@ def _decode_jpeg_bgr(data: bytes) -> np.ndarray | None:
     return bgr
 
 
+def _paid_precrop_bytes(pair_dir) -> tuple[bytes | None, str]:
+    """Gemini pre-crop, skip pre-crop, or original upload."""
+    for name in (EDIT_GEMINI, EDIT_SKIP):
+        path = pair_dir / name
+        if path.is_file():
+            try:
+                return path.read_bytes(), name
+            except OSError as e:
+                log.warning("Paid promote read failed path=%s: %s", path, e)
+                return None, name
+    matches = sorted(p for p in pair_dir.glob("in.*") if p.is_file())
+    if not matches:
+        return None, "missing"
+    try:
+        return matches[0].read_bytes(), matches[0].name
+    except OSError as e:
+        log.warning("Paid promote read failed path=%s: %s", matches[0], e)
+        return None, matches[0].name
+
+
 def promote_paid_from_edit_gemini(result_id: str, meta: dict) -> bool:
-    """Crop+print from archived edit_gemini.jpg into primary digital/print (no API)."""
+    """Crop+print from archived pre-crop (Gemini, skip, or in.*) into digital/print."""
     from .crop import encode_jpeg, run_crop_stage
     from .main import _print_payload
 
@@ -104,15 +124,11 @@ def promote_paid_from_edit_gemini(result_id: str, meta: dict) -> bool:
     if pair_dir is None:
         log.info("Paid promote skip id=%s reason=pair_dir_missing", result_id)
         return False
-    edit_path = pair_dir / EDIT_GEMINI
-    if not edit_path.is_file():
-        log.info("Paid promote skip id=%s reason=edit_gemini_missing", result_id)
+    edit_bytes, source_name = _paid_precrop_bytes(pair_dir)
+    if not edit_bytes:
+        log.info("Paid promote skip id=%s reason=%s_missing", result_id, source_name)
         return False
-    try:
-        edit_bytes = edit_path.read_bytes()
-    except OSError as e:
-        log.warning("Paid promote read failed id=%s: %s", result_id, e)
-        return False
+    log.info("Paid promote source id=%s file=%s", result_id, source_name)
     bgr = _decode_jpeg_bgr(edit_bytes)
     if bgr is None:
         log.warning("Paid promote decode failed id=%s", result_id)

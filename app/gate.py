@@ -19,6 +19,7 @@ from . import config
 from . import ofiq_quality
 from . import replicate_sam3
 from . import vertical_illum
+from .readiness import assess_readiness
 from .gate_warnings import (
     soft_warning_for_face_blur,
     soft_warning_for_illumination,
@@ -468,6 +469,9 @@ def validate_image(data: bytes) -> GateResult:
 
     bisenet_overlay: bytes | None = None
     bisenet_mask: bytes | None = None
+    readiness = assess_readiness(bgr)
+    metrics["readiness"] = readiness.as_dict()
+    skip_bisenet = bool(readiness.ready)
 
     face_blur: float | None = None
     if landmarks is not None:
@@ -480,20 +484,21 @@ def validate_image(data: bytes) -> GateResult:
         face_blur = _face_blur_score(bgr, landmarks)
         if face_blur is not None:
             metrics["face_blur"] = round(face_blur, 2)
-        bangs_scores = bangs_mod.bangs_on_brows_score(bgr, landmarks)
-        bisenet_overlay = bangs_scores.pop("bisenet_overlay_png", None)
-        bisenet_mask = bangs_scores.pop("bisenet_mask_png", None)
-        metrics["bangs"] = bangs_scores
-        if bangs_scores.get("bangs_on_brows"):
-            return GateResult(
-                False,
-                "bangs_on_brows",
-                _MESSAGES["bangs_on_brows"],
-                1,
-                metrics,
-                bisenet_overlay_png=bisenet_overlay,
-                bisenet_mask_png=bisenet_mask,
-            )
+        if not skip_bisenet:
+            bangs_scores = bangs_mod.bangs_on_brows_score(bgr, landmarks)
+            bisenet_overlay = bangs_scores.pop("bisenet_overlay_png", None)
+            bisenet_mask = bangs_scores.pop("bisenet_mask_png", None)
+            metrics["bangs"] = bangs_scores
+            if bangs_scores.get("bangs_on_brows"):
+                return GateResult(
+                    False,
+                    "bangs_on_brows",
+                    _MESSAGES["bangs_on_brows"],
+                    1,
+                    metrics,
+                    bisenet_overlay_png=bisenet_overlay,
+                    bisenet_mask_png=bisenet_mask,
+                )
 
     if abs(yaw) > config.MAX_YAW_DEG:
         return GateResult(
@@ -629,6 +634,14 @@ def validate_image(data: bytes) -> GateResult:
                 "lower_L": round(vert["lower_L"], 1),
             }
             if vert["delta_pct"] >= config.GATE_VERT_ILLUM_REJECT:
+                if skip_bisenet:
+                    return GateResult(
+                        False,
+                        "uneven_lighting",
+                        _MESSAGES["uneven_lighting"],
+                        1,
+                        metrics,
+                    )
                 recheck = _recheck_vertical_without_beard(bgr, landmarks, vert)
                 metrics["vertical_illumination_beard"] = recheck["metrics"]
                 beard_mask_png = recheck.get("mask_png")

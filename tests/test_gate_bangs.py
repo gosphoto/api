@@ -28,6 +28,14 @@ def test_bangs_fixture_counts():
 @pytest.mark.parametrize("path", POSITIVE, ids=lambda p: p.name)
 def test_bangs_on_brows_photos_are_rejected(path: Path):
     gate = validate_image(path.read_bytes())
+    readiness = (gate.metrics or {}).get("readiness") or {}
+    if readiness.get("ready"):
+        # Pure-white frames skip BiSeNet, so bangs are not gated on this path.
+        assert gate.reason != "bangs_on_brows"
+        assert "bangs" not in (gate.metrics or {})
+        assert gate.bisenet_overlay_png is None
+        assert gate.bisenet_mask_png is None
+        return
     assert gate.ok is False
     assert gate.reason == "bangs_on_brows"
     assert BANGS_MESSAGE_SNIPPET in gate.message

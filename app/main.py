@@ -38,7 +38,7 @@ from .clothing import (
     DEFAULT_CLOTHING_COLOR,
     normalize_clothing,
 )
-from .edit import run_edit_stage, run_preview_edit, run_resume_suit_edit
+from .edit import prepare_skip_edit, run_edit_stage, run_preview_edit, run_resume_suit_edit
 from . import face_parse as face_parse_mod
 from .gate import (
     _decode_image,
@@ -54,6 +54,7 @@ from .pairs import (
     EDIT_GEMINI,
     EDIT_LIVEPORTRAIT,
     EDIT_REPLICATE,
+    EDIT_SKIP,
     OUT_GEMINI,
     PREVIEW_DIGITAL,
     PREVIEW_PRINT,
@@ -463,9 +464,14 @@ async def edit_only(file: UploadFile = File(...), format: str = "json"):
 
     mime = _guess_mime(file.filename, file.content_type)
     try:
-        edited, edit_meta = run_edit_stage(
-            data, mime=mime, hair_scores=(gate.metrics or {}).get("bangs")
-        )
+        decoded = _decode_image(data)
+        readiness = assess_readiness(decoded) if decoded is not None else None
+        if readiness is not None and readiness.ready:
+            edited, edit_meta = prepare_skip_edit(data)
+        else:
+            edited, edit_meta = run_edit_stage(
+                data, mime=mime, hair_scores=(gate.metrics or {}).get("bangs")
+            )
     except OpenRouterError as e:
         raise HTTPException(
             status_code=502,
@@ -562,18 +568,23 @@ def _run_passport_stages(
     readiness_meta: dict | None = None
     skipped_edit = False
     decoded = _decode_image(data)
+    readiness = None
     if decoded is not None:
         readiness = assess_readiness(decoded)
         readiness_meta = readiness.as_dict()
         log.info(
-            "Readiness ready=%s reason=%s scores=%s (edit always runs)",
+            "Readiness ready=%s reason=%s scores=%s",
             readiness.ready,
             readiness.reason,
             readiness.scores,
         )
 
     try:
-        if edit_model:
+        if readiness is not None and readiness.ready:
+            edited, edit_meta = prepare_skip_edit(data)
+            skipped_edit = True
+            log.info("Skip edit path=pure_white crop_only")
+        elif edit_model:
             edited, edit_meta = run_edit_stage(
                 data,
                 mime=mime,
@@ -766,6 +777,8 @@ def _run_preview_stages(
     dpi = int(preset["dpi"])
     readiness_meta: dict | None = None
     decoded = _decode_image(data)
+    readiness = None
+    skipped_edit = False
     if decoded is not None:
         readiness = assess_readiness(decoded)
         readiness_meta = readiness.as_dict()
@@ -779,7 +792,12 @@ def _run_preview_stages(
         )
 
     try:
-        edited, edit_meta = _edit_once()
+        if readiness is not None and readiness.ready:
+            edited, edit_meta = prepare_skip_edit(data)
+            skipped_edit = True
+            log.info("Skip preview edit path=pure_white crop_only")
+        else:
+            edited, edit_meta = _edit_once()
     except OpenRouterError as e:
         log.exception("Preview edit provider error")
         return {
@@ -841,8 +859,8 @@ def _run_preview_stages(
         "crop_metrics": crop_metrics,
         "compliance": compliance,
         "readiness_meta": readiness_meta,
-        "skipped_edit": False,
-        "edit_stage_name": "preview",
+        "skipped_edit": skipped_edit,
+        "edit_stage_name": "skip_edit" if skipped_edit else "preview",
         "preset": preset,
         "mime": mime,
     }
@@ -1006,6 +1024,7 @@ def _run_process_pipeline(
         "torso": {"ok": torso.ok, "reason": torso.reason, **torso.metrics},
         "torso_ok": torso.ok,
         "readiness": readiness_meta,
+        "skipped_edit": bool(passport.get("skipped_edit")),
         "edit": edit_meta,
         "crop": crop_metrics,
         "compliance": compliance,
@@ -1034,7 +1053,15 @@ def _run_process_pipeline(
             ((edit_meta or {}).get("pre_cutout") or {}).get("model"),
         )
     edited_jpeg = passport.get("edited_jpeg") or b""
-    if edited_jpeg:
+    skipped_edit = bool(passport.get("skipped_edit"))
+    if edited_jpeg and skipped_edit:
+        archive[EDIT_SKIP] = edited_jpeg
+        log.info(
+            "Process will archive skip pre-crop file=%s bytes=%s",
+            EDIT_SKIP,
+            len(edited_jpeg),
+        )
+    elif edited_jpeg:
         archive[EDIT_GEMINI] = edited_jpeg
         log.info(
             "Process will archive pre-crop file=%s bytes=%s model=%s",
@@ -1043,7 +1070,7 @@ def _run_process_pipeline(
             (edit_meta or {}).get("model"),
         )
     else:
-        log.warning("Process missing Gemini pre-crop jpeg; pair will have no edit_gemini")
+        log.warning("Process missing pre-crop jpeg; pair will have no edit_gemini/edit_skip")
     liveportrait_jpeg = b""
     if isinstance(edit_meta, dict):
         raw_lp = edit_meta.pop("_post_pose_jpeg", b"")

@@ -54,6 +54,12 @@ def test_prepare_upload_preserves_bangs_decision(photo, has_bangs, rotation):
     assert gate.metrics["rotation_deg"] == rotation
     if not rotation:
         assert oriented == data
+    readiness = (gate.metrics or {}).get("readiness") or {}
+    if readiness.get("ready"):
+        assert "bangs" not in (gate.metrics or {})
+        assert gate.bisenet_mask_png is None
+        assert gate.reason != "bangs_on_brows"
+        return
     assert gate.bisenet_mask_png
     assert gate.metrics["bangs"]["bangs_on_brows"] is has_bangs
     assert (gate.reason == "bangs_on_brows") is has_bangs

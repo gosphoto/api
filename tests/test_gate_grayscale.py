@@ -76,6 +76,13 @@ def test_color_4_passes_chroma_and_hair_on_cheek_is_not_rejected():
     assert gate.metrics["face_chroma_p90"] > 0
     assert gate.ok is True
     assert gate.reason is None
+    readiness = (gate.metrics or {}).get("readiness") or {}
+    if readiness.get("ready"):
+        # Pure-white frame: BiSeNet / hair-on-cheek overlay is skipped.
+        assert "bangs" not in (gate.metrics or {})
+        assert gate.bisenet_mask_png is None
+        assert gate.bisenet_overlay_png is None
+        return
     assert gate.metrics["bangs"]["bangs_on_brows"] is False
     assert gate.metrics["bangs"]["hair_on_cheek"] is True
     assert gate.bisenet_mask_png and gate.bisenet_overlay_png

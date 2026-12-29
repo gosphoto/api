@@ -563,6 +563,7 @@ def prepare_skip_edit(data: bytes) -> tuple[np.ndarray, dict[str, Any]]:
         "model": None,
         "cutout": "skip_edit",
         "skipped_riverflow": True,
+        "skipped_gemini": True,
         "background_mode": "passthrough",
         "face_protected": True,
         "passes": 0,

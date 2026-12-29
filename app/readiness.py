@@ -1,4 +1,4 @@
-"""Cheap studio-readiness check: skip Riverflow when photo is already clean white-bg.
+"""Cheap pure-white-frame check: crop-only when the studio plate is already clean.
 
 CPU-only (OpenCV). Fail-closed: any doubt → full edit.
 """
@@ -8,12 +8,16 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-import cv2
 import numpy as np
 
-# Border / bg thresholds (fail-closed, but not hair-trigger).
-# Prod miss 2026-08-16: border_white_frac≈0.79 on near-white studio → Riverflow
-# rewrote clothes; loosen frac so crop-only still wins on "almost studio" plates.
+# JPEG noise around a #FFFFFF plate is allowed; 238–245 / gray / cream is not.
+PURE_WHITE_MIN = 250.0
+PURE_WHITE_CHROMA_MAX = 6.0
+PURE_WHITE_FRAC_MIN = 0.97
+FRAME_BG_MIN_PIX = 200
+BAND_FRAC = 0.06
+
+# Kept for older imports / docs; unused by the pure-white detector.
 CORNER_WHITE_MIN = 245.0
 BORDER_WHITE_MIN = 238.0
 BORDER_WHITE_FRAC_MIN = 0.75
@@ -21,7 +25,6 @@ BORDER_BG_MIN_PIX = 200
 BG_LUMA_STD_MAX = 14.0
 BG_CHROMA_MEAN_MAX = 10.0
 SUBJECT_AREA_FRAC_MIN = 0.08
-# Tight passport framing can fill most of the frame with torso/head.
 SUBJECT_AREA_FRAC_MAX = 0.92
 
 
@@ -31,7 +34,7 @@ class ReadinessResult:
     reason: str
     reasons: list[str] = field(default_factory=list)
     scores: dict[str, Any] = field(default_factory=dict)
-    source: str = "cpu_studio"
+    source: str = "cpu_pure_white"
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -42,83 +45,26 @@ def _person_mask_near_white(bgr: np.ndarray, *, tol: int = 40) -> np.ndarray:
     return (255 - bgr.astype(np.int16)).max(axis=2) > tol
 
 
-def _corner_whiteness(bgr: np.ndarray) -> dict[str, Any]:
-    """Corner mean BGR; bottom corners ignore clothing (incl. white shirts)."""
-    from .whitening import corner_whiteness
-
-    return corner_whiteness(bgr)
-
-
-def _border_whiteness(
-    bgr: np.ndarray,
-    subject: np.ndarray,
-    *,
-    band_frac: float = 0.06,
-) -> dict[str, Any]:
-    """Whiteness of border *background* only.
-
-    Tight studio crops put shoulders/shirt into the bottom/side bands — those
-    subject pixels must not veto an otherwise white studio plate.
-    """
-    h, w = bgr.shape[:2]
-    band = max(6, int(band_frac * min(h, w)))
-    border = np.zeros((h, w), dtype=bool)
-    border[:band, :] = True
-    border[-band:, :] = True
-    border[:, :band] = True
-    border[:, -band:] = True
-
-    bg_border = border & (~subject)
-    n_bg = int(bg_border.sum())
-    if n_bg < BORDER_BG_MIN_PIX:
-        # Almost no free border — fall back to corners + uniformity.
-        return {
-            "border_white_frac": 1.0,
-            "border_luma_mean": 255.0,
-            "border_bg_pix": n_bg,
-            "border_ok": True,
-            "border_sparse": True,
-        }
-
-    pix = bgr[bg_border].astype(np.float32)
-    luma = pix.mean(axis=1)
-    chroma = np.linalg.norm(pix - pix.mean(axis=1, keepdims=True), axis=1)
-    white = (luma >= BORDER_WHITE_MIN) & (chroma <= 14.0)
-    frac = float(white.mean())
-    return {
-        "border_white_frac": round(frac, 3),
-        "border_luma_mean": round(float(luma.mean()), 1),
-        "border_bg_pix": n_bg,
-        "border_ok": frac >= BORDER_WHITE_FRAC_MIN,
-        "border_sparse": False,
-    }
+def _white_frame_mask(h: int, w: int) -> np.ndarray:
+    """Top band plus left/right bands down to the vertical midpoint."""
+    band = max(6, int(BAND_FRAC * min(h, w)))
+    frame = np.zeros((h, w), dtype=bool)
+    frame[:band, :] = True
+    mid = max(band, h // 2)
+    frame[:mid, :band] = True
+    frame[:mid, -band:] = True
+    return frame
 
 
-def _bg_uniformity(bgr: np.ndarray, subject: np.ndarray) -> dict[str, Any]:
-    bg = ~subject
-    if int(bg.sum()) < 50:
-        return {
-            "bg_luma_std": 999.0,
-            "bg_chroma_mean": 999.0,
-            "bg_uniform_ok": False,
-        }
-    f = bgr.astype(np.float32)
-    luma = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
-    mean_c = f.mean(axis=2)
-    chroma = np.linalg.norm(f - mean_c[:, :, None], axis=2)
-    bg_luma = luma[bg]
-    bg_chroma = chroma[bg]
-    luma_std = float(bg_luma.std())
-    chroma_mean = float(bg_chroma.mean())
-    return {
-        "bg_luma_std": round(luma_std, 2),
-        "bg_chroma_mean": round(chroma_mean, 2),
-        "bg_uniform_ok": luma_std <= BG_LUMA_STD_MAX and chroma_mean <= BG_CHROMA_MEAN_MAX,
-    }
+def _pure_white_mask(bgr: np.ndarray) -> np.ndarray:
+    pix = bgr.astype(np.float32)
+    luma = pix.mean(axis=2)
+    chroma = np.linalg.norm(pix - luma[:, :, None], axis=2)
+    return (np.min(pix, axis=2) >= PURE_WHITE_MIN) & (chroma <= PURE_WHITE_CHROMA_MAX)
 
 
 def assess_readiness(bgr: np.ndarray) -> ReadinessResult:
-    """Return ready=True only when crop-only path is safe enough."""
+    """Return ready=True only when the top/side frame background is pure white."""
     if bgr is None or bgr.size == 0 or bgr.ndim != 3:
         return ReadinessResult(
             ready=False,
@@ -127,37 +73,62 @@ def assess_readiness(bgr: np.ndarray) -> ReadinessResult:
             scores={},
         )
 
+    h, w = bgr.shape[:2]
     subject = _person_mask_near_white(bgr)
-    area = float(subject.mean()) if subject.size else 0.0
-    corners = _corner_whiteness(bgr)
-    border = _border_whiteness(bgr, subject)
-    uniform = _bg_uniformity(bgr, subject)
+    frame = _white_frame_mask(h, w)
+    n_bg = int(frame.sum())
+    white = _pure_white_mask(bgr)
+    pix = bgr.astype(np.float32)
+    luma = pix.mean(axis=2)
+    chroma = np.linalg.norm(pix - luma[:, :, None], axis=2)
 
-    scores: dict[str, Any] = {
-        "corner_white_ok": bool(corners.get("white_ok")),
-        "corner_bgr": corners.get("bgr"),
-        "subject_area_frac": round(area, 3),
-        **border,
-        **uniform,
-    }
-
-    reasons: list[str] = []
-    if not scores["corner_white_ok"]:
-        reasons.append("bg_not_white")
-    if not border["border_ok"]:
-        reasons.append("border_not_white")
-    if not uniform["bg_uniform_ok"]:
-        reasons.append("bg_not_uniform")
-    if area < SUBJECT_AREA_FRAC_MIN:
-        reasons.append("subject_too_small")
-    if area > SUBJECT_AREA_FRAC_MAX:
-        reasons.append("subject_too_large")
-
-    if reasons:
+    if n_bg < FRAME_BG_MIN_PIX:
+        scores = {
+            "frame_bg_pix": n_bg,
+            "frame_white_frac": 0.0,
+            "frame_luma_mean": 0.0,
+            "frame_chroma_mean": 999.0,
+            "frame_ok": False,
+            "frame_sparse": True,
+            "subject_area_frac": round(float(subject.mean()), 3),
+        }
         return ReadinessResult(
             ready=False,
-            reason=reasons[0],
-            reasons=reasons,
+            reason="frame_sparse",
+            reasons=["frame_sparse"],
+            scores=scores,
+        )
+
+    # Score every frame pixel. Dark shadows must fail; they are not "subject".
+    frac = float(white[frame].mean())
+    luma_mean = float(luma[frame].mean())
+    chroma_mean = float(chroma[frame].mean())
+    frame_ok = (
+        frac >= PURE_WHITE_FRAC_MIN
+        and luma_mean >= PURE_WHITE_MIN
+        and chroma_mean <= PURE_WHITE_CHROMA_MAX
+    )
+    scores: dict[str, Any] = {
+        "frame_bg_pix": n_bg,
+        "frame_white_frac": round(frac, 3),
+        "frame_luma_mean": round(luma_mean, 1),
+        "frame_chroma_mean": round(chroma_mean, 2),
+        "frame_ok": frame_ok,
+        "frame_sparse": False,
+        "subject_area_frac": round(float(subject.mean()), 3),
+        # Aliases so old pair readers still see a white-border score.
+        "border_white_frac": round(frac, 3),
+        "border_luma_mean": round(luma_mean, 1),
+        "border_ok": frame_ok,
+        "corner_white_ok": bool(np.all(bgr[:12, :12].mean(axis=(0, 1)) >= PURE_WHITE_MIN))
+        and bool(np.all(bgr[:12, -12:].mean(axis=(0, 1)) >= PURE_WHITE_MIN)),
+    }
+
+    if not frame_ok:
+        return ReadinessResult(
+            ready=False,
+            reason="frame_not_pure_white",
+            reasons=["frame_not_pure_white"],
             scores=scores,
         )
     return ReadinessResult(
