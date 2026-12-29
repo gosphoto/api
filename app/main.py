@@ -388,6 +388,7 @@ async def validate(file: UploadFile = File(...)):
             filename=file.filename,
             bisenet_overlay_png=result.bisenet_overlay_png,
             bisenet_mask_png=result.bisenet_mask_png,
+            beard_mask_png=result.beard_mask_png,
         )
     body: dict = {
         "ok": result.ok,
@@ -448,6 +449,7 @@ async def edit_only(file: UploadFile = File(...), format: str = "json"):
             filename=file.filename,
             bisenet_overlay_png=gate.bisenet_overlay_png,
             bisenet_mask_png=gate.bisenet_mask_png,
+            beard_mask_png=gate.beard_mask_png,
         )
         return JSONResponse(
             {
@@ -918,6 +920,7 @@ def _run_process_pipeline(
             filename=filename,
             bisenet_overlay_png=gate.bisenet_overlay_png,
             bisenet_mask_png=gate.bisenet_mask_png,
+            beard_mask_png=gate.beard_mask_png,
         )
         return {
             "ok": False,

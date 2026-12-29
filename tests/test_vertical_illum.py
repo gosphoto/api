@@ -51,3 +51,31 @@ def test_flat_face_reports_near_zero_delta():
 def test_none_without_landmarks():
     assert vertical_illumination_delta(_flat_bgr(), None) is None
     assert vertical_illumination_delta(_flat_bgr(), []) is None
+
+
+def test_excluding_dark_lower_band_drops_delta():
+    bgr = _vertical_gradient_bgr()
+    raw = vertical_illumination_delta(bgr, _landmarks_covering_frame())
+    assert raw is not None
+    mask = np.zeros(bgr.shape[:2], dtype=bool)
+    # Lower measurement band is y 0.55–0.90 of a bbox that nearly fills the frame.
+    mask[int(bgr.shape[0] * 0.55) :, :] = True
+    # Keep a strip of the lower band so the remeasure still has pixels.
+    mask[int(bgr.shape[0] * 0.55) : int(bgr.shape[0] * 0.70), :] = False
+    masked = vertical_illumination_delta(
+        bgr, _landmarks_covering_frame(), exclude_mask=mask
+    )
+    assert masked is not None
+    assert masked["delta_pct"] < raw["delta_pct"]
+    assert masked["lower_L"] > raw["lower_L"]
+
+
+def test_mask_covering_lower_band_returns_none():
+    bgr = _flat_bgr()
+    mask = np.ones(bgr.shape[:2], dtype=bool)
+    assert (
+        vertical_illumination_delta(
+            bgr, _landmarks_covering_frame(), exclude_mask=mask
+        )
+        is None
+    )

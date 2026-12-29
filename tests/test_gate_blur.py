@@ -99,7 +99,7 @@ def _face_blur_thresholds(monkeypatch):
     # color_1.jpg has strong upper↔lower fill; isolate from vertical gate.
     monkeypatch.setattr(
         "app.vertical_illum.vertical_illumination_delta",
-        lambda bgr, landmarks: {
+        lambda bgr, landmarks, exclude_mask=None: {
             "delta_pct": 3.0,
             "upper_L": 140.0,
             "lower_L": 136.0,

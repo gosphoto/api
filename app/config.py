@@ -100,6 +100,20 @@ POSE_FIX_TIMEOUT_SEC = float(os.getenv("POSE_FIX_TIMEOUT_SEC", "45.0"))
 # EDIT_MAX=15 matches reject (edited digital stayed ~21).
 GATE_VERT_ILLUM_REJECT = float(os.getenv("GATE_VERT_ILLUM_REJECT", "16.5"))
 GATE_VERT_ILLUM_WARN = float(os.getenv("GATE_VERT_ILLUM_WARN", "11.0"))
+# When the vertical check would reject, ask SAM 3 for a beard/mustache mask
+# and remeasure on the remaining skin. Off, missing token, timeout, or an
+# empty mask keeps the original reject.
+GATE_BEARD_SAM3 = os.getenv("GATE_BEARD_SAM3", "1").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+REPLICATE_SAM3_VERSION = os.getenv(
+    "REPLICATE_SAM3_VERSION",
+    "1bf97763d5dfd3a1584adca913a8ef4b43c684fca97e04e39e4c50a3a5e09650",
+).strip()
+GATE_BEARD_SAM3_TIMEOUT_SEC = float(os.getenv("GATE_BEARD_SAM3_TIMEOUT_SEC", "15"))
 
 # BiSeNet CLASS_SKIN left↔right cheek L* delta % (catches strong side lighting
 # that OFIQ IlluminationUniformity scores >= 60 on, e.g. 20261224T002907Z_selfie

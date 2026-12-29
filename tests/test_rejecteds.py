@@ -50,3 +50,19 @@ def test_save_rejected_writes_bisenet_sidecar(tmp_path, monkeypatch):
     assert (side / "mask.png").read_bytes() == b"mask-bytes"
     meta = json.loads(Path(str(path) + ".json").read_text(encoding="utf-8"))
     assert meta["bisenet_dir"] == side.name
+
+
+def test_save_rejected_writes_beard_mask(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "REJECTEDS_DIR", tmp_path)
+    monkeypatch.setattr(config, "REJECTEDS_ENABLED", True)
+    path = save_rejected(
+        b"\xff\xd8\xfffakejpeg",
+        reason="uneven_lighting",
+        filename="beard.jpg",
+        beard_mask_png=b"beard-mask",
+    )
+    assert path is not None
+    mask_path = tmp_path / f"{path.stem}_beard_mask.png"
+    assert mask_path.read_bytes() == b"beard-mask"
+    meta = json.loads(Path(str(path) + ".json").read_text(encoding="utf-8"))
+    assert meta["beard_mask"] == mask_path.name

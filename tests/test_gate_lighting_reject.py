@@ -37,6 +37,8 @@ def _thresholds(monkeypatch):
     # Keep face-blur gate out of the way for lighting assertions.
     monkeypatch.setattr(config, "GATE_FACE_BLUR_REJECT", 1.0)
     monkeypatch.setattr(config, "GATE_FACE_BLUR_WARN", 1.0)
+    # Beard recheck has its own tests; these cases assert the raw vertical gate.
+    monkeypatch.setattr(config, "GATE_BEARD_SAM3", False)
 
 
 def _mock_scalar(monkeypatch, value):
@@ -55,7 +57,7 @@ def _mock_vertical(monkeypatch, delta_pct):
     monkeypatch.setattr(
         vertical_illum,
         "vertical_illumination_delta",
-        lambda bgr, landmarks: None
+        lambda bgr, landmarks, exclude_mask=None: None
         if delta_pct is None
         else {
             "delta_pct": float(delta_pct),

@@ -44,6 +44,7 @@ def save_rejected(
     filename: str | None = None,
     bisenet_overlay_png: bytes | None = None,
     bisenet_mask_png: bytes | None = None,
+    beard_mask_png: bytes | None = None,
 ) -> Path | None:
     """
     Write rejected upload bytes (+ sidecar JSON) into REJECTEDS_DIR.
@@ -81,6 +82,9 @@ def save_rejected(
             if bisenet_mask_png:
                 (side / "mask.png").write_bytes(bisenet_mask_png)
             meta["bisenet_dir"] = side.name
+        if beard_mask_png:
+            (root / f"{stem}_beard_mask.png").write_bytes(beard_mask_png)
+            meta["beard_mask"] = f"{stem}_beard_mask.png"
         img_path.with_suffix(img_path.suffix + ".json").write_text(
             json.dumps(meta, ensure_ascii=False, indent=2),
             encoding="utf-8",

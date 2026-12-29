@@ -64,6 +64,9 @@ services:
       OFIQ_DATA_DIR: /app/ofiq-data
       GATE_ILLUM_SCALAR_REJECT: ${GATE_ILLUM_SCALAR_REJECT:-40.5}
       GATE_ILLUM_SCALAR_WARN: ${GATE_ILLUM_SCALAR_WARN:-58.5}
+      GATE_BEARD_SAM3: ${GATE_BEARD_SAM3:-1}
+      REPLICATE_SAM3_VERSION: ${REPLICATE_SAM3_VERSION:-1bf97763d5dfd3a1584adca913a8ef4b43c684fca97e04e39e4c50a3a5e09650}
+      GATE_BEARD_SAM3_TIMEOUT_SEC: ${GATE_BEARD_SAM3_TIMEOUT_SEC:-15}
     # Durable data outside /opt/gosphoto-api so `rsync --delete` cannot wipe payments/results.
     # Host path: /var/lib/gosphoto/{payments,results,pairs,rejecteds}
     volumes:

@@ -17,6 +17,7 @@ from mediapipe.tasks.python import vision
 from . import bangs as bangs_mod
 from . import config
 from . import ofiq_quality
+from . import replicate_sam3
 from . import vertical_illum
 from .gate_warnings import (
     soft_warning_for_face_blur,
@@ -47,6 +48,8 @@ class GateResult:
     # BiSeNet analysis artifacts (not exposed in API JSON)
     bisenet_overlay_png: bytes | None = None
     bisenet_mask_png: bytes | None = None
+    # SAM 3 beard/mustache mask from a vertical-lighting recheck
+    beard_mask_png: bytes | None = None
 
 
 _MESSAGES = {
@@ -612,7 +615,10 @@ def validate_image(data: bytes) -> GateResult:
             )
 
     # Upper↔lower face L* — catches monitor/under-chin fill OFIQ L/R misses.
+    # A beard can darken the lower band on an otherwise even face. SAM 3 runs
+    # only when that check would already reject; failure keeps the reject.
     vert_delta: float | None = None
+    beard_mask_png: bytes | None = None
     if landmarks is not None:
         vert = vertical_illum.vertical_illumination_delta(bgr, landmarks)
         if vert is not None:
@@ -623,15 +629,23 @@ def validate_image(data: bytes) -> GateResult:
                 "lower_L": round(vert["lower_L"], 1),
             }
             if vert["delta_pct"] >= config.GATE_VERT_ILLUM_REJECT:
-                return GateResult(
-                    False,
-                    "uneven_lighting",
-                    _MESSAGES["uneven_lighting"],
-                    1,
-                    metrics,
-                    bisenet_overlay_png=bisenet_overlay,
-                    bisenet_mask_png=bisenet_mask,
-                )
+                recheck = _recheck_vertical_without_beard(bgr, landmarks, vert)
+                metrics["vertical_illumination_beard"] = recheck["metrics"]
+                beard_mask_png = recheck.get("mask_png")
+                if recheck["passed"] and recheck.get("vert") is not None:
+                    vert = recheck["vert"]
+                    vert_delta = vert["delta_pct"]
+                else:
+                    return GateResult(
+                        False,
+                        "uneven_lighting",
+                        _MESSAGES["uneven_lighting"],
+                        1,
+                        metrics,
+                        bisenet_overlay_png=bisenet_overlay,
+                        bisenet_mask_png=bisenet_mask,
+                        beard_mask_png=beard_mask_png,
+                    )
 
     skin_lr = (metrics.get("bangs") or {}).get("skin_lr_illumination")
     if skin_lr is not None:
@@ -648,6 +662,7 @@ def validate_image(data: bytes) -> GateResult:
                 metrics,
                 bisenet_overlay_png=bisenet_overlay,
                 bisenet_mask_png=bisenet_mask,
+                beard_mask_png=beard_mask_png,
             )
 
     warnings, warning_message = soft_warnings_for_face_height(face_h)
@@ -694,7 +709,62 @@ def validate_image(data: bytes) -> GateResult:
         warning_message=warning_message,
         bisenet_overlay_png=bisenet_overlay,
         bisenet_mask_png=bisenet_mask,
+        beard_mask_png=beard_mask_png,
     )
+
+
+def _recheck_vertical_without_beard(bgr, landmarks, vert: dict) -> dict:
+    """Remeasure vertical fill with beard pixels excluded.
+
+    Always returns a dict. passed is True only when a mask was measured and
+    the no-beard delta is below the reject threshold. Any other outcome keeps
+    the original reject (fail closed).
+    """
+    base = {
+        "original_delta_pct": round(float(vert["delta_pct"]), 1),
+        "passed": False,
+    }
+    if not config.GATE_BEARD_SAM3:
+        base["skipped"] = "disabled"
+        return {"passed": False, "metrics": base, "mask_png": None, "vert": None}
+    if not (config.REPLICATE_API_TOKEN or "").strip():
+        base["skipped"] = "no_token"
+        return {"passed": False, "metrics": base, "mask_png": None, "vert": None}
+    try:
+        mask, sam_meta = replicate_sam3.segment_facial_hair(bgr)
+    except Exception as exc:
+        log.warning("SAM 3 beard recheck failed: %s", exc)
+        base["error"] = str(exc)[:200]
+        return {"passed": False, "metrics": base, "mask_png": None, "vert": None}
+
+    mask_png = replicate_sam3.mask_png_bytes(mask)
+    base["excluded_frac"] = round(float(mask.mean()), 4)
+    base["elapsed_sec"] = sam_meta.get("elapsed_sec")
+    base["scores"] = sam_meta.get("scores")
+    masked = vertical_illum.vertical_illumination_delta(
+        bgr, landmarks, exclude_mask=mask
+    )
+    if masked is None:
+        base["remeasured"] = False
+        base["no_beard_delta_pct"] = None
+        return {
+            "passed": False,
+            "metrics": base,
+            "mask_png": mask_png,
+            "vert": None,
+        }
+    base["remeasured"] = True
+    base["no_beard_delta_pct"] = round(float(masked["delta_pct"]), 1)
+    base["no_beard_upper_L"] = round(float(masked["upper_L"]), 1)
+    base["no_beard_lower_L"] = round(float(masked["lower_L"]), 1)
+    passed = masked["delta_pct"] < config.GATE_VERT_ILLUM_REJECT
+    base["passed"] = passed
+    return {
+        "passed": passed,
+        "metrics": base,
+        "mask_png": mask_png,
+        "vert": masked if passed else None,
+    }
 
 
 def prepare_upload(data: bytes) -> tuple[bytes, GateResult]:

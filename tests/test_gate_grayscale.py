@@ -24,7 +24,7 @@ def _no_lighting_signal(monkeypatch):
     monkeypatch.setattr(ofiq_quality, "illumination_scalar", lambda bgr: None)
     monkeypatch.setattr(
         "app.vertical_illum.vertical_illumination_delta",
-        lambda bgr, landmarks: None,
+        lambda bgr, landmarks, exclude_mask=None: None,
     )
     monkeypatch.setattr(config, "GATE_FACE_BLUR_REJECT", 1.0)
     monkeypatch.setattr(config, "GATE_FACE_BLUR_WARN", 1.0)

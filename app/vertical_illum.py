@@ -49,6 +49,7 @@ def _band_mean_l(
     fh: int,
     y_frac0: float,
     y_frac1: float,
+    exclude: np.ndarray | None = None,
 ) -> float | None:
     bx0 = x0 + int(fw * _X0)
     bx1 = x0 + int(fw * _X1)
@@ -60,19 +61,31 @@ def _band_mean_l(
     if by1 <= by0 or bx1 <= bx0:
         return None
     roi = L[by0:by1, bx0:bx1]
+    if exclude is not None:
+        if exclude.shape[:2] != L.shape[:2]:
+            return None
+        keep = ~exclude[by0:by1, bx0:bx1].astype(bool)
+        if int(keep.sum()) < _MIN_BAND_PIX:
+            return None
+        return float(roi[keep].mean())
     if roi.size < _MIN_BAND_PIX:
         return None
     return float(roi.mean())
 
 
 def vertical_illumination_delta(
-    bgr: np.ndarray, landmarks: Any
+    bgr: np.ndarray,
+    landmarks: Any,
+    exclude_mask: np.ndarray | None = None,
 ) -> dict[str, float] | None:
     """Return upper↔lower L* delta % or None when there is no signal.
 
     delta_pct = |upper − lower| / mean(upper, lower) × 100.
-    None: missing landmarks, tiny face, or empty ROI — callers treat as
-    no opinion (never hard-reject on None).
+    exclude_mask: optional HxW beard/mustache mask; those pixels are left
+    out of both bands. None: missing landmarks, tiny face, empty ROI, or
+    too few pixels left after the mask — callers treat as no opinion
+    (never hard-reject on None), except the beard recheck which keeps the
+    original reject when the masked delta cannot be measured.
     """
     if landmarks is None or bgr is None or bgr.size == 0:
         return None
@@ -85,10 +98,24 @@ def vertical_illumination_delta(
     lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
     L = lab[:, :, 0].astype(np.float32)
     upper = _band_mean_l(
-        L, x0=x0, y0=y0, fw=fw, fh=fh, y_frac0=_UY0, y_frac1=_UY1
+        L,
+        x0=x0,
+        y0=y0,
+        fw=fw,
+        fh=fh,
+        y_frac0=_UY0,
+        y_frac1=_UY1,
+        exclude=exclude_mask,
     )
     lower = _band_mean_l(
-        L, x0=x0, y0=y0, fw=fw, fh=fh, y_frac0=_LY0, y_frac1=_LY1
+        L,
+        x0=x0,
+        y0=y0,
+        fw=fw,
+        fh=fh,
+        y_frac0=_LY0,
+        y_frac1=_LY1,
+        exclude=exclude_mask,
     )
     if upper is None or lower is None:
         return None
