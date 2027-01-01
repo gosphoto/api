@@ -20,6 +20,29 @@ def test_bangs_still_rejected_without_allow():
     assert gate.reason == "bangs_on_brows"
 
 
+def test_bangs_reject_keeps_ofiq_pitch(monkeypatch):
+    from app import ofiq_quality
+
+    monkeypatch.setattr(
+        ofiq_quality,
+        "quality_signals",
+        lambda _bgr: {
+            "head_pose": {
+                "yaw_deg": 1.1,
+                "yaw_scalar": 95.0,
+                "pitch_deg": 8.4,
+                "pitch_scalar": 90.0,
+                "roll_deg": 0.2,
+                "roll_scalar": 100.0,
+            }
+        },
+    )
+    gate = validate_image(FIXTURE.read_bytes())
+    assert gate.ok is False
+    assert gate.reason == "bangs_on_brows"
+    assert gate.metrics["ofiq_pose"]["pitch_deg"] == 8.4
+
+
 def test_allow_bangs_does_not_stop_on_bangs():
     gate = validate_image(FIXTURE.read_bytes(), allow_bangs=True)
     assert gate.reason != "bangs_on_brows"

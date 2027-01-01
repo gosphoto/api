@@ -75,6 +75,56 @@ def test_pose_fix_triggers_with_negated_pitch(monkeypatch):
     assert meta["out_pitch_deg"] == 2.35
 
 
+def test_pose_fix_skips_when_only_yaw_exceeds(monkeypatch):
+    from app import config, edit, ofiq_quality, replicate_pose
+
+    monkeypatch.setattr(config, "POSE_FIX_ENABLED", True)
+    monkeypatch.setattr(config, "REPLICATE_API_TOKEN", "test-token")
+    monkeypatch.setattr(
+        ofiq_quality,
+        "quality_signals",
+        lambda _bgr: {"head_pose": {"pitch_deg": 1.2, "yaw_deg": -8.4}},
+    )
+    called = []
+    monkeypatch.setattr(
+        replicate_pose,
+        "fix_head_pose",
+        lambda *a, **kw: called.append((a, kw)),
+    )
+
+    src = _bgr()
+    out_bgr, meta = edit._post_edit_pose_fix(src)
+    assert out_bgr is src
+    assert meta["applied"] is False
+    assert meta["reason"] == "within_tolerance"
+    assert called == []
+
+
+def test_pose_fix_keeps_yaw_zero_when_both_exceed(monkeypatch):
+    from app import config, edit, ofiq_quality, replicate_pose
+
+    monkeypatch.setattr(config, "POSE_FIX_ENABLED", True)
+    monkeypatch.setattr(config, "REPLICATE_API_TOKEN", "test-token")
+
+    calls = {"args": None}
+
+    def fake_fix(jpg, *, rotate_pitch=0.0, rotate_yaw=0.0, crop_factor=2.0, **kw):
+        calls["args"] = (rotate_pitch, rotate_yaw, crop_factor)
+        return _jpeg(), {"ok": True, "rotate_pitch": rotate_pitch, "total_time": 1.0}
+
+    monkeypatch.setattr(
+        ofiq_quality,
+        "quality_signals",
+        lambda _bgr: {"head_pose": {"pitch_deg": -7.5, "yaw_deg": 9.1}},
+    )
+    monkeypatch.setattr(replicate_pose, "fix_head_pose", fake_fix)
+
+    _out_bgr, meta = edit._post_edit_pose_fix(_bgr())
+    assert meta["applied"] is True
+    assert abs(calls["args"][0] - 7.5) < 1e-6
+    assert calls["args"][1] == 0.0
+
+
 def test_pose_fix_fails_open_on_replicate_error(monkeypatch):
     from app import config, edit, ofiq_quality, replicate_pose
 

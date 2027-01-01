@@ -381,12 +381,20 @@ async def validate(file: UploadFile = File(...)):
 
     _oriented, result = prepare_upload(data)
     bangs = (result.metrics or {}).get("bangs") or {}
+    ofiq_pose = (result.metrics or {}).get("ofiq_pose") or {}
     log.info(
         "Validate hair ok=%s reason=%s bangs_on_brows=%s hair_on_cheek=%s filename=%s",
         result.ok,
         result.reason,
         bangs.get("bangs_on_brows"),
         bangs.get("hair_on_cheek"),
+        file.filename,
+    )
+    log.info(
+        "Validate pose ok=%s pitch_deg=%s yaw_deg=%s filename=%s",
+        result.ok,
+        ofiq_pose.get("pitch_deg"),
+        ofiq_pose.get("yaw_deg"),
         file.filename,
     )
     if not result.ok:

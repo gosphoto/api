@@ -109,7 +109,10 @@ def _pad_square_white(bgr: np.ndarray) -> np.ndarray:
 def _post_edit_pose_fix(
     out_bgr: np.ndarray,
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """Level head pitch/yaw via Replicate LivePortrait after Gemini when OFIQ exceeds ±5°. Fail-open."""
+    """Level head pitch via Replicate LivePortrait after Gemini when OFIQ pitch exceeds ±5°. Fail-open.
+
+    Yaw is left to Gemini. LivePortrait always gets rotate_yaw=0.
+    """
     meta: dict[str, Any] = {"applied": False}
     if not config.POSE_FIX_ENABLED:
         meta["reason"] = "disabled"
@@ -129,23 +132,21 @@ def _post_edit_pose_fix(
         meta["reason"] = f"ofiq_error:{e}"
         return out_bgr, meta
 
-    if pitch is None and yaw is None:
+    if pitch is None:
         meta["reason"] = "ofiq_unavailable"
         return out_bgr, meta
 
-    pitch_f = float(pitch or 0.0)
+    pitch_f = float(pitch)
     yaw_f = float(yaw or 0.0)
     meta["in_pitch_deg"] = round(pitch_f, 2)
     meta["in_yaw_deg"] = round(yaw_f, 2)
 
     need_pitch = abs(pitch_f) > float(config.POSE_FIX_PITCH_MIN_DEG)
-    need_yaw = abs(yaw_f) > float(config.POSE_FIX_YAW_MIN_DEG)
-    if not need_pitch and not need_yaw:
+    if not need_pitch:
         meta["reason"] = "within_tolerance"
         return out_bgr, meta
 
-    rot_pitch = -pitch_f if need_pitch else 0.0
-    rot_yaw = -yaw_f if need_yaw else 0.0
+    rot_pitch = -pitch_f
     padded = _pad_square_white(out_bgr)
     ok, buf = cv2.imencode(".jpg", padded, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
     if not ok:
@@ -157,7 +158,7 @@ def _post_edit_pose_fix(
         fixed_jpg, rep_meta = fix_head_pose(
             buf.tobytes(),
             rotate_pitch=rot_pitch,
-            rotate_yaw=rot_yaw,
+            rotate_yaw=0.0,
             crop_factor=2.5,
         )
         fixed_bgr = _bgr_from_edit_bytes(fixed_jpg)
@@ -353,7 +354,7 @@ def run_edit_riverflow(
         out, pose_fallback = _maybe_pose_face_protect(pre_bgr, out)
         pose_fallback["crown_gap_ratio"] = round(float(crown.gap_ratio), 3)
 
-    # Level head pitch/yaw (>5°) via LivePortrait AFTER Gemini so Gemini never redraws hair from 512x512.
+    # Level head pitch (>5°) via LivePortrait AFTER Gemini. Yaw stays with Gemini.
     out, pose_fix_meta = _post_edit_pose_fix(out)
 
     bg_mode = config.RIVERFLOW_BG_MODE or "solid"

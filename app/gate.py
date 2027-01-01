@@ -500,6 +500,22 @@ def validate_image(data: bytes, *, allow_bangs: bool = False) -> GateResult:
             )
             if bangs_hit and not allow_bangs:
                 log.info("Hair check reject bangs_on_brows")
+                # Pose is otherwise measured later; keep pitch on this reject
+                # so the site can warn about both hair and a nod.
+                ofiq_sig = ofiq_quality.quality_signals(bgr)
+                ofiq_pose = ofiq_sig.get("head_pose") if ofiq_sig else None
+                if ofiq_pose is not None:
+                    metrics["ofiq_pose"] = {
+                        "yaw_deg": round(ofiq_pose["yaw_deg"], 2),
+                        "pitch_deg": round(ofiq_pose["pitch_deg"], 2),
+                        **(
+                            {"roll_deg": round(ofiq_pose["roll_deg"], 2)}
+                            if "roll_deg" in ofiq_pose
+                            else {}
+                        ),
+                        "yaw_scalar": round(ofiq_pose["yaw_scalar"], 1),
+                        "pitch_scalar": round(ofiq_pose["pitch_scalar"], 1),
+                    }
                 return GateResult(
                     False,
                     "bangs_on_brows",
