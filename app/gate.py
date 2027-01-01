@@ -429,7 +429,7 @@ def upright_image(data: bytes) -> tuple[bytes | None, dict[str, Any]]:
     return encoded, meta
 
 
-def validate_image(data: bytes) -> GateResult:
+def validate_image(data: bytes, *, allow_bangs: bool = False) -> GateResult:
     bgr = _decode_image(data)
     if bgr is None:
         return GateResult(
@@ -489,7 +489,17 @@ def validate_image(data: bytes) -> GateResult:
             bisenet_overlay = bangs_scores.pop("bisenet_overlay_png", None)
             bisenet_mask = bangs_scores.pop("bisenet_mask_png", None)
             metrics["bangs"] = bangs_scores
-            if bangs_scores.get("bangs_on_brows"):
+            bangs_hit = bool(bangs_scores.get("bangs_on_brows"))
+            cheek_hit = bool(bangs_scores.get("hair_on_cheek"))
+            log.info(
+                "Hair check allow_bangs=%s bangs_on_brows=%s hair_on_cheek=%s score_reason=%s",
+                allow_bangs,
+                bangs_hit,
+                cheek_hit,
+                bangs_scores.get("reason"),
+            )
+            if bangs_hit and not allow_bangs:
+                log.info("Hair check reject bangs_on_brows")
                 return GateResult(
                     False,
                     "bangs_on_brows",
@@ -499,6 +509,8 @@ def validate_image(data: bytes) -> GateResult:
                     bisenet_overlay_png=bisenet_overlay,
                     bisenet_mask_png=bisenet_mask,
                 )
+            if bangs_hit and allow_bangs:
+                log.info("Hair check allow bangs_on_brows through hair_fix")
 
     if abs(yaw) > config.MAX_YAW_DEG:
         return GateResult(
@@ -780,11 +792,15 @@ def _recheck_vertical_without_beard(bgr, landmarks, vert: dict) -> dict:
     }
 
 
-def prepare_upload(data: bytes) -> tuple[bytes, GateResult]:
+def prepare_upload(
+    data: bytes, *, allow_bangs: bool = False
+) -> tuple[bytes, GateResult]:
     """
     Auto-upright sideways uploads, then run gate on the oriented frame.
 
     Downstream (Riverflow) must use the returned bytes.
+    allow_bangs keeps a brow-covering fringe from stopping the gate so the
+    caller can continue into the hair-clear edit. Other checks still apply.
     """
     oriented, upright_meta = upright_image(data)
     if oriented is None:
@@ -795,6 +811,6 @@ def prepare_upload(data: bytes) -> tuple[bytes, GateResult]:
             0,
             upright_meta,
         )
-    gate = validate_image(oriented)
+    gate = validate_image(oriented, allow_bangs=allow_bangs)
     gate.metrics = {**gate.metrics, **upright_meta}
     return oriented, gate

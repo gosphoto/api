@@ -380,6 +380,15 @@ async def validate(file: UploadFile = File(...)):
         )
 
     _oriented, result = prepare_upload(data)
+    bangs = (result.metrics or {}).get("bangs") or {}
+    log.info(
+        "Validate hair ok=%s reason=%s bangs_on_brows=%s hair_on_cheek=%s filename=%s",
+        result.ok,
+        result.reason,
+        bangs.get("bangs_on_brows"),
+        bangs.get("hair_on_cheek"),
+        file.filename,
+    )
     if not result.ok:
         save_rejected(
             data,
@@ -906,6 +915,10 @@ def _parse_utm_form(raw: str | None) -> dict[str, str] | None:
     return cleaned or None
 
 
+def _hair_fix_requested(raw: str | None) -> bool:
+    return str(raw or "").strip().lower() in {"1", "true", "yes"}
+
+
 def _run_process_pipeline(
     data: bytes,
     *,
@@ -916,6 +929,7 @@ def _run_process_pipeline(
     clothing_color: str | None = None,
     utm: dict[str, str] | None = None,
     attribution: dict[str, str] | None = None,
+    hair_fix: bool = False,
 ) -> dict:
     """Sync gate → optional parallel passport+resume → save. Returns ok/error dict."""
     preset = config.resolve_doc_preset(doc_type)
@@ -928,7 +942,17 @@ def _run_process_pipeline(
             "reason": "invalid_clothing",
             "message": "Выберите вариант и цвет одежды.",
         }
-    data, gate = prepare_upload(data)
+    data, gate = prepare_upload(data, allow_bangs=bool(hair_fix))
+    bangs = (gate.metrics or {}).get("bangs") or {}
+    log.info(
+        "Process hair_fix=%s gate_ok=%s reason=%s bangs_on_brows=%s hair_on_cheek=%s filename=%s",
+        bool(hair_fix),
+        gate.ok,
+        gate.reason,
+        bangs.get("bangs_on_brows"),
+        bangs.get("hair_on_cheek"),
+        filename,
+    )
     if not gate.ok:
         save_rejected(
             data,
@@ -1168,6 +1192,7 @@ async def process(
     clothing_color: str = Form(DEFAULT_CLOTHING_COLOR),
     utm: str | None = Form(None),
     attribution: str | None = Form(None),
+    hair_fix: str | None = Form(None),
 ):
     """RF passport / zagran: gate → edit → 35×45 crop at doc preset DPI."""
     data = await _read_upload(file)
@@ -1184,6 +1209,7 @@ async def process(
         clothing_color=clothing_color,
         utm=parsed_utm,
         attribution=parsed_attr,
+        hair_fix=_hair_fix_requested(hair_fix),
     )
     if not payload.get("ok"):
         if payload.get("stage") == "gate":
@@ -1221,6 +1247,7 @@ async def process_stream(
     clothing_color: str = Form(DEFAULT_CLOTHING_COLOR),
     utm: str | None = Form(None),
     attribution: str | None = Form(None),
+    hair_fix: str | None = Form(None),
 ):
     """Same pipeline as /api/process, but SSE progress every ~4s until done/error."""
     data = await _read_upload(file)
@@ -1228,6 +1255,7 @@ async def process_stream(
     filename = file.filename
     parsed_utm = _parse_utm_form(utm)
     parsed_attr = _parse_attribution_form(attribution)
+    hair_fix_requested = _hair_fix_requested(hair_fix)
 
     async def work():
         return await asyncio.to_thread(
@@ -1240,6 +1268,7 @@ async def process_stream(
             clothing_color=clothing_color,
             utm=parsed_utm,
             attribution=parsed_attr,
+            hair_fix=hair_fix_requested,
         )
 
     async def events():
